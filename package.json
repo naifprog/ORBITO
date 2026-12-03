@@ -1,0 +1,29 @@
+{
+  "name": "orbito",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Orbito — deterministic rope & mechanism puzzle prototype (v0.1)",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "vite build && node tools/check-standalone.ts",
+    "preview": "vite preview --port 4173 --strictPort",
+    "test:e2e": "playwright test --trace off",
+    "replay": "node tools/replay.ts",
+    "windows": "node tools/windows.ts"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "devDependencies": {
+    "@fontsource/noto-sans-arabic": "5.3.0",
+    "@playwright/test": "1.63.0",
+    "@types/node": "26.6.11",
+    "typescript": "5.9.3",
+    "vite": "8.4.1",
+    "vite-plugin-singlefile": "2.3.4",
+    "vitest": "5.1.2"
+  }
+}
