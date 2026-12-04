@@ -39,7 +39,7 @@ All tests run offline once dependencies are installed. e2e uses the system Playw
 The built `dist/index.html` runs from any static host and makes no network requests (a production CSP blocks them).
 
 ## Playing
-- Press **Start / ابدأ**, then **swipe across a rope** to cut it. Tap the orb while it is in a **bubble** to pop it.
+- A level starts as soon as you open it (after its one-time tip, if any): **swipe across a rope** to cut it. Tap the orb while it is in a **bubble** to pop it.
 - 💡 hint highlights the next rope/bubble and flashes when the timing is right. Free, does not change the result.
 - Pause (II) → continue / restart / exit. The game pauses itself when the app goes to the background.
 - Keyboard / screen reader: Tab reaches hidden "Cut rope A" / "Pop" buttons during play.

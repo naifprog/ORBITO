@@ -43,9 +43,9 @@ test('play level 1 with a real swipe, unlock level 2, progress survives reload',
   await freshStart(page);
   await page.getByTestId('btn-continue').click();
   await expect(page.getByTestId('game')).toHaveAttribute('data-level', 'O01');
-  await dismissTip(page);
-  await page.getByTestId('btn-start').click();
-  await expect(page.getByTestId('btn-start')).toBeHidden(); // start bar must not cover the play area
+  await dismissTip(page); // closing the tip starts the level: no Start button for players
+  await expect(page.getByTestId('btn-start')).toBeHidden();
+  await expect(page.getByTestId('game')).toHaveAttribute('data-phase', 'running');
   await cutRope(page, info, 180, 30, 180, 100);
   const win = page.getByTestId('win');
   await expect(win).toBeVisible({ timeout: 10_000 });
@@ -69,14 +69,12 @@ test('replaying a cleared level gives no duplicate unlock and keeps the best', a
   await freshStart(page);
   await page.getByTestId('btn-continue').click();
   await dismissTip(page);
-  await page.getByTestId('btn-start').click();
   await cutRope(page, info, 180, 30, 180, 100);
   await expect(page.getByTestId('win')).toBeVisible({ timeout: 10_000 });
   await page.getByTestId('btn-replay').click();
   await expect(page.getByTestId('win')).toHaveCount(0);
-  await expect(page.getByTestId('btn-start')).toBeVisible();
+  await expect(page.getByTestId('btn-start')).toBeHidden(); // replay starts at once
   await expect(page.getByTestId('tip')).toHaveCount(0); // a tip is shown once only
-  await page.getByTestId('btn-start').click();
   await cutRope(page, info, 180, 30, 180, 100);
   await expect(page.getByTestId('win')).toBeVisible({ timeout: 10_000 });
   await expect(page.getByTestId('unlocked')).toHaveCount(0);
@@ -128,7 +126,8 @@ test('background pauses on the same tick; continue resumes from it', async ({ pa
 
 test('pause menu: exit mid-round asks for confirmation; restart resets the round', async ({ page }) => {
   await page.goto('/?qa&notips');
-  await page.evaluate(() => (window as any).__orbito.open(4));
+  // O03 (two ropes): after cutting A the orb still hangs on B, so the round is in progress
+  await page.evaluate(() => { const o = (window as any).__orbito; o.open(9); o.schedule([[0, 'cut:A']]); });
   await page.getByTestId('btn-start').click();
   await page.waitForFunction(() => Number(document.querySelector('[data-testid=game]')!.getAttribute('data-tick')) > 5);
   await page.getByTestId('btn-pause').click();
@@ -179,7 +178,6 @@ test('reset progress needs two confirmations', async ({ page }, info) => {
   await freshStart(page);
   await page.getByTestId('btn-continue').click();
   await dismissTip(page);
-  await page.getByTestId('btn-start').click();
   await cutRope(page, info, 180, 30, 180, 100);
   await expect(page.getByTestId('win')).toBeVisible({ timeout: 10_000 });
   await page.getByTestId('btn-win-levels').click();

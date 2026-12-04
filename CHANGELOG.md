@@ -11,6 +11,7 @@
 - QA: `?qa&speed=N&notips` (same fixed steps, more per frame) to replay all 100 levels in the browser; replay harness covers the campaign.
 - Reference solutions are re-centred in their 3★ timing windows (`tools/levelgen/center.ts`), so the free hint points at the fairest moment, not the edge of a window.
 - Performance: the static backdrop is pre-rendered once per sector/size; canvas resolution capped at 2× (≈3× faster frames under 4× CPU throttling). `npm run perf` measures it.
+- Levels start as soon as they open (and right after a tip or Retry) — no Start button for players; leaving asks for confirmation only once you have acted. QA mode keeps the Start button to schedule exact ticks.
 - Layout: HUD title shows the level name with the number and sector underneath (wraps, never truncates); every switch and language button is ≥ 44 px; challenge flares stay inside their tiles.
 
 ## 0.1.0 — 2026-12-03 (prototype, not released)

@@ -64,7 +64,7 @@ export async function assertLayout(page: Page): Promise<void> {
     const de = document.documentElement;
     const clipped: string[] = [];
     document.querySelectorAll<HTMLElement>('button, .hud .title b, .hud .title span, .howto, .dialog p, .dialog h2').forEach((el) => {
-      if (el.offsetParent === null) return;
+      if (el.offsetParent === null || el.closest('.sr-actions')) return; // screen-reader-only buttons are visually hidden on purpose
       if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) clipped.push(`${el.dataset.testid ?? el.className}: "${el.textContent?.trim()}"`);
     });
     const small: string[] = [];

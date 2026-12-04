@@ -312,6 +312,7 @@ export class GameSession {
   private starCounter: HTMLElement;
   private toast: HTMLElement;
   private startBar: HTMLElement;
+  private howto = '';
   private startBtn: HTMLButtonElement;
   private srActions: HTMLElement;
   private raf = 0;
@@ -345,7 +346,10 @@ export class GameSession {
     const howto = [t('game.howto.cut')];
     if (d.bubbles.length) howto.push(t('game.howto.pop'));
     if (d.fans.some((f) => (f[6] ?? 0) > 0)) howto.push(t('game.howto.fan'));
-    this.startBar = h('div', { class: 'startbar' }, h('div', { class: 'howto' }, howto.join(' · ')), this.startBtn);
+    this.howto = howto.join(' · ');
+    this.startBar = h('div', { class: 'startbar' }, h('div', { class: 'howto' }, this.howto), this.startBtn);
+    // Players start the moment they enter a level; QA keeps the Start button to schedule exact ticks.
+    this.startBar.hidden = !app.qa;
     this.srActions = h('div', { class: 'sr-actions' });
     this.stage = h('div', { class: 'stage' }, this.canvas, this.toast, this.startBar, this.srActions);
     this.starCounter = h('span', { class: 'counter', 'data-testid': 'star-counter', 'aria-label': t('game.stars', { n: 0 }) });
@@ -383,6 +387,7 @@ export class GameSession {
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.frame);
     this.maybeShowTip();
+    if (!this.app.qa) this.start();
   }
 
   destroy(): void {
@@ -406,7 +411,11 @@ export class GameSession {
       h('h2', {}, tip === 'challenge' ? t('levels.challengeLong') : t('tip.title')),
       h('p', {}, t(key as StringKey)),
       h('div', { class: 'actions' },
-        h('button', { class: 'primary', 'data-testid': 'tip-ok', onclick: () => { this.app.store.markTip(tip); this.app.closeOverlay(); this.startBtn.focus({ preventScroll: true }); } }, t('tip.ok'))));
+        h('button', { class: 'primary', 'data-testid': 'tip-ok', onclick: () => {
+          this.app.store.markTip(tip);
+          this.app.closeOverlay();
+          if (this.app.qa) this.startBtn.focus({ preventScroll: true }); else this.start();
+        } }, t('tip.ok'))));
     this.app.showOverlay(d);
   }
 
@@ -418,6 +427,8 @@ export class GameSession {
     this.startBar.hidden = true;
     this.app.sfx('tap');
     this.updateSrActions();
+    // how to play, shown briefly without covering the level (the hint toast takes priority)
+    if (!this.app.qa && !this.hintOn) this.showToast(this.howto, 2600);
   }
 
   pause(): void {
@@ -436,7 +447,8 @@ export class GameSession {
 
   private get roundInProgress(): boolean {
     const p = this.driver.phase;
-    return (p === 'running' || p === 'paused') && (this.driver.sim.state.tick > 0 || this.driver.log.length > 0);
+    // levels start on their own, so only the player's own actions count as progress worth confirming
+    return (p === 'running' || p === 'paused') && this.driver.log.length > 0;
   }
 
   async requestExit(): Promise<void> {
@@ -461,9 +473,10 @@ export class GameSession {
     this.shakeAt = -10;
     this.chargeAt = -10;
     delete this.el.dataset.result;
-    this.startBar.hidden = false;
+    this.startBar.hidden = !this.app.qa;
     this.updateCounter();
     this.updateSrActions();
+    if (!this.app.qa) this.start();
     if (this.hintOn) this.showHintToast();
   }
 
