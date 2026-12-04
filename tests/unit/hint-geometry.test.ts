@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { computeHint, isStaticStart, HINT_NOW_WINDOW } from '../../src/game/hint';
-import { swipeCutsRope, segmentsIntersect } from '../../src/core/geometry';
-import { LEVELS } from '../../src/levels/levels';
+import { computeHint, isStaticStart, HINT_NOW_WINDOW } from '../../src/game/hint.ts';
+import { swipeCutsRope, segmentsIntersect } from '../../src/core/geometry.ts';
+import { LEVELS } from '../../src/levels/levels.ts';
 
 describe('hint', () => {
   const O03 = LEVELS[2], O04 = LEVELS[3], O08 = LEVELS[7];

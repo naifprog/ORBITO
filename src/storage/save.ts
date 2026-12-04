@@ -1,21 +1,31 @@
 /**
- * Versioned local save. Schema v1 (GDD):
- *   {version:1, highestUnlocked:1, best:{}, settings:{locale:"ar", sound:true, haptics:true}}
- * `best[levelId] = {stars, tick}`. Corrupt values are repaired to safe defaults;
- * progress is never lowered by a valid update. QA mode uses a separate key.
+ * Versioned local save.
+ *
+ * Schema v2 (100-level campaign):
+ *   {version:2, highestUnlocked:1, best:{}, tips:[], settings:{locale:"ar", sound:true, haptics:true, motion:true}}
+ * `best[levelId] = {stars, tick}` keyed by stable level ids (O01–O10 kept from v1, L008…L100).
+ * `highestUnlocked` is a 1-based campaign position; levels unlock strictly in order.
+ * Corrupt values are repaired to safe defaults; progress is never lowered by a valid update.
+ * A v1 save (10 levels) is migrated once: records and settings are kept and every level
+ * that was reachable stays reachable. QA mode uses separate keys.
  */
 export type Locale = 'ar' | 'en';
 
+export interface Settings { locale: Locale; sound: boolean; haptics: boolean; motion: boolean }
+
 export interface SaveData {
-  version: 1;
+  version: 2;
   highestUnlocked: number;
   best: Record<string, { stars: number; tick: number }>;
-  settings: { locale: Locale; sound: boolean; haptics: boolean };
+  /** mechanic tips already shown */
+  tips: string[];
+  settings: Settings;
 }
 
-export const LEVEL_COUNT = 10;
-export const SAVE_KEY = 'orbito.save.v1';
-export const QA_SAVE_KEY = 'orbito.qa.save.v1';
+export const SAVE_KEY = 'orbito.save.v2';
+export const QA_SAVE_KEY = 'orbito.qa.save.v2';
+export const LEGACY_SAVE_KEY = 'orbito.save.v1';
+export const LEGACY_QA_SAVE_KEY = 'orbito.qa.save.v1';
 
 export interface KV {
   getItem(k: string): string | null;
@@ -24,55 +34,100 @@ export interface KV {
 }
 
 export function defaultSave(): SaveData {
-  return { version: 1, highestUnlocked: 1, best: {}, settings: { locale: 'ar', sound: true, haptics: true } };
+  return { version: 2, highestUnlocked: 1, best: {}, tips: [], settings: { locale: 'ar', sound: true, haptics: true, motion: true } };
 }
 
-const LEVEL_ID = /^O(0[1-9]|10)$/;
+const TIP = /^[a-z-]{1,24}$/;
 
-/** Validate and repair any parsed value into a SaveData. */
-export function sanitize(raw: unknown): SaveData {
+function readBest(raw: unknown, ids: readonly string[], out: SaveData): void {
+  if (!raw || typeof raw !== 'object') return;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!ids.includes(k) || !v || typeof v !== 'object') continue;
+    const { stars, tick } = v as Record<string, unknown>;
+    if (typeof stars !== 'number' || !Number.isInteger(stars) || stars < 0 || stars > 3) continue;
+    if (typeof tick !== 'number' || !Number.isInteger(tick) || tick < 0 || tick > 1_000_000) continue;
+    out.best[k] = { stars, tick };
+  }
+}
+
+function readSettings(raw: unknown, out: SaveData): void {
+  const s = raw as Record<string, unknown> | undefined;
+  if (!s || typeof s !== 'object') return;
+  if (s.locale === 'ar' || s.locale === 'en') out.settings.locale = s.locale;
+  if (typeof s.sound === 'boolean') out.settings.sound = s.sound;
+  if (typeof s.haptics === 'boolean') out.settings.haptics = s.haptics;
+  if (typeof s.motion === 'boolean') out.settings.motion = s.motion;
+}
+
+/** Every cleared level unlocks the one after it, even if highestUnlocked was damaged. */
+function closeUnlocks(out: SaveData, ids: readonly string[]): void {
+  for (const k of Object.keys(out.best)) {
+    const n = ids.indexOf(k) + 1;
+    out.highestUnlocked = Math.max(out.highestUnlocked, Math.min(ids.length, n + 1));
+  }
+}
+
+/** Validate and repair any parsed value into a v2 SaveData for the given campaign order. */
+export function sanitize(raw: unknown, ids: readonly string[]): SaveData {
   const out = defaultSave();
   if (!raw || typeof raw !== 'object') return out;
   const r = raw as Record<string, unknown>;
-  if (r.version !== 1) return out;
+  if (r.version !== 2) return out;
   const hu = r.highestUnlocked;
-  if (typeof hu === 'number' && Number.isInteger(hu)) out.highestUnlocked = Math.min(LEVEL_COUNT, Math.max(1, hu));
-  if (r.best && typeof r.best === 'object') {
-    for (const [k, v] of Object.entries(r.best as Record<string, unknown>)) {
-      if (!LEVEL_ID.test(k) || !v || typeof v !== 'object') continue;
-      const { stars, tick } = v as Record<string, unknown>;
-      if (typeof stars !== 'number' || !Number.isInteger(stars) || stars < 0 || stars > 3) continue;
-      if (typeof tick !== 'number' || !Number.isInteger(tick) || tick < 0 || tick > 100000) continue;
-      out.best[k] = { stars, tick };
-    }
-  }
-  const s = r.settings as Record<string, unknown> | undefined;
-  if (s && typeof s === 'object') {
-    if (s.locale === 'ar' || s.locale === 'en') out.settings.locale = s.locale;
-    if (typeof s.sound === 'boolean') out.settings.sound = s.sound;
-    if (typeof s.haptics === 'boolean') out.settings.haptics = s.haptics;
-  }
-  // A cleared level always unlocks the next one, even if highestUnlocked was damaged.
-  for (const k of Object.keys(out.best)) {
-    const n = Number(k.slice(1));
-    out.highestUnlocked = Math.max(out.highestUnlocked, Math.min(LEVEL_COUNT, n + 1));
-  }
+  if (typeof hu === 'number' && Number.isInteger(hu)) out.highestUnlocked = Math.min(ids.length, Math.max(1, hu));
+  readBest(r.best, ids, out);
+  if (Array.isArray(r.tips)) out.tips = [...new Set(r.tips.filter((x): x is string => typeof x === 'string' && TIP.test(x)))];
+  readSettings(r.settings, out);
+  closeUnlocks(out, ids);
+  return out;
+}
+
+/**
+ * Migrate a v1 save (levels O01–O10 in the original order). Records and settings carry over;
+ * the number of reachable levels never shrinks, and every cleared level unlocks its successor.
+ */
+export function migrateV1(raw: unknown, ids: readonly string[]): SaveData | null {
+  if (!raw || typeof raw !== 'object' || (raw as Record<string, unknown>).version !== 1) return null;
+  const r = raw as Record<string, unknown>;
+  const out = defaultSave();
+  readBest(r.best, ids.filter((id) => /^O(0[1-9]|10)$/.test(id)), out);
+  readSettings(r.settings, out);
+  const hu = r.highestUnlocked;
+  if (typeof hu === 'number' && Number.isInteger(hu)) out.highestUnlocked = Math.min(10, ids.length, Math.max(1, hu));
+  closeUnlocks(out, ids);
   return out;
 }
 
 export class SaveStore {
   data: SaveData;
-  constructor(private kv: KV | null, readonly key: string = SAVE_KEY) {
-    this.data = this.load();
+  /** true when this load migrated an older save */
+  readonly migrated: boolean = false;
+
+  constructor(private kv: KV | null, readonly ids: readonly string[], readonly key: string = SAVE_KEY, legacyKey: string | null = LEGACY_SAVE_KEY) {
+    const txt = this.read(key);
+    if (txt === null && legacyKey) {
+      const old = this.read(legacyKey);
+      const m = old === null ? null : migrateV1(this.parse(old), ids);
+      if (m) {
+        this.data = m;
+        this.migrated = true;
+        this.persist(); // the v1 key is left untouched (rollback-safe)
+        return;
+      }
+    }
+    this.data = txt === null ? defaultSave() : sanitize(this.parse(txt), ids);
   }
 
-  load(): SaveData {
-    try {
-      const txt = this.kv?.getItem(this.key);
-      return txt ? sanitize(JSON.parse(txt)) : defaultSave();
-    } catch {
-      return defaultSave();
-    }
+  get levelCount(): number {
+    return this.ids.length;
+  }
+
+  private read(k: string): string | null {
+    try { return this.kv?.getItem(k) ?? null; } catch { return null; }
+  }
+
+  private parse(txt: string): unknown {
+    try { return JSON.parse(txt); } catch { return null; }
   }
 
   /** Single setItem of the full document (atomic per key in Web Storage); verified by reading back. */
@@ -100,7 +155,7 @@ export class SaveStore {
     }
     let unlocked: number | null = null;
     const next = levelIndex + 2; // levelIndex is 0-based; the last level unlocks nothing
-    if (next <= LEVEL_COUNT && next > this.data.highestUnlocked) {
+    if (next <= this.levelCount && next > this.data.highestUnlocked) {
       this.data.highestUnlocked = next;
       unlocked = next;
     }
@@ -112,7 +167,17 @@ export class SaveStore {
     return levelNumber >= 1 && levelNumber <= this.data.highestUnlocked;
   }
 
-  updateSettings(patch: Partial<SaveData['settings']>): void {
+  totalStars(): number {
+    return Object.values(this.data.best).reduce((s, b) => s + b.stars, 0);
+  }
+
+  markTip(tip: string): void {
+    if (this.data.tips.includes(tip)) return;
+    this.data.tips.push(tip);
+    this.persist();
+  }
+
+  updateSettings(patch: Partial<Settings>): void {
     this.data.settings = { ...this.data.settings, ...patch };
     this.persist();
   }

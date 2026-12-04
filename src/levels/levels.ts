@@ -2,7 +2,7 @@
  * The ten v0.1 levels, copied verbatim from the GDD (section 3), with the
  * reference solutions and acceptance values used by the replay tests.
  */
-import type { LevelData, TimedAction } from '../core/types';
+import type { LevelData, TimedAction } from '../core/types.ts';
 
 export interface LevelDef {
   id: string;

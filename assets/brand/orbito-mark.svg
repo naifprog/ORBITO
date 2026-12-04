@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Orbito</title>
+  <defs>
+    <radialGradient id="ob-bg" cx="50%" cy="36%" r="78%">
+      <stop offset="0" stop-color="#3B2C93"/>
+      <stop offset="0.55" stop-color="#1D1557"/>
+      <stop offset="1" stop-color="#0B0828"/>
+    </radialGradient>
+    <radialGradient id="ob-orb" cx="36%" cy="30%" r="72%">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.22" stop-color="#E6DAFF"/>
+      <stop offset="0.6" stop-color="#A77DFF"/>
+      <stop offset="1" stop-color="#5630C8"/>
+    </radialGradient>
+    <linearGradient id="ob-ring" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#4FF0DA"/>
+      <stop offset="0.5" stop-color="#7FB6FF"/>
+      <stop offset="1" stop-color="#B58CFF"/>
+    </linearGradient>
+    <radialGradient id="ob-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#A77DFF" stop-opacity="0.65"/>
+      <stop offset="1" stop-color="#A77DFF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#ob-bg)"/>
+  <g fill="#FFFFFF">
+    <circle cx="86" cy="118" r="3.5" opacity=".7"/><circle cx="420" cy="420" r="3" opacity=".5"/>
+    <circle cx="112" cy="420" r="2.5" opacity=".55"/><circle cx="448" cy="236" r="2.5" opacity=".6"/>
+    <circle cx="64" cy="300" r="2" opacity=".45"/><circle cx="330" cy="70" r="2.5" opacity=".5"/>
+  </g>
+  <circle cx="256" cy="292" r="182" fill="url(#ob-glow)"/>
+  <g transform="rotate(-20 256 292)">
+    <path d="M62 292 A194 64 0 0 1 450 292" fill="none" stroke="url(#ob-ring)" stroke-width="20" stroke-linecap="round" opacity=".55"/>
+  </g>
+  <circle cx="256" cy="292" r="104" fill="url(#ob-orb)"/>
+  <path d="M206 236 A72 72 0 0 1 300 214" fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round" opacity=".8"/>
+  <g transform="rotate(-20 256 292)">
+    <path d="M62 292 A194 64 0 0 0 450 292" fill="none" stroke="url(#ob-ring)" stroke-width="22" stroke-linecap="round"/>
+  </g>
+  <!-- the rope, cut: the moment the orb is set free -->
+  <path d="M256 66 L256 118" stroke="#F4E6C8" stroke-width="12" stroke-linecap="round"/>
+  <path d="M256 150 L256 188" stroke="#F4E6C8" stroke-width="12" stroke-linecap="round"/>
+  <path d="M236 126 L276 142" stroke="#FFD36E" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="256" cy="58" r="20" fill="#FFD36E"/>
+  <circle cx="256" cy="58" r="8" fill="#1D1557"/>
+  <path d="M404 112 L413 141 L442 150 L413 159 L404 188 L395 159 L366 150 L395 141 Z" fill="#FFD36E"/>
+</svg>

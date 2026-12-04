@@ -3,7 +3,7 @@
  * for timed actions, signals when the moment is close. Never shows tick values and
  * never alters the simulation.
  */
-import type { Action, TimedAction } from '../core/types';
+import type { Action, TimedAction } from '../core/types.ts';
 
 export interface HintState {
   /** Next action of the reference solution, or null when the hint has nothing more to say. */

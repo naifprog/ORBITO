@@ -3,8 +3,8 @@
  * simulation steps; the rules never depend on the display frame rate. When the
  * device is too slow, the game slows down (bounded catch-up) instead of changing rules.
  */
-import { Simulation, DT, type SimEvent } from '../core/sim';
-import type { Action, LevelData, TimedAction } from '../core/types';
+import { Simulation, DT, type SimEvent } from '../core/sim.ts';
+import type { Action, LevelData, TimedAction } from '../core/types.ts';
 
 export const MAX_STEPS_PER_ADVANCE = 24; // 0.2 s of game time per frame at most
 
@@ -14,6 +14,8 @@ export class Driver {
   readonly sim: Simulation;
   phase: Phase = 'ready';
   private acc = 0;
+  /** QA only: game-time multiplier (1 in normal play). Rules are unchanged: same fixed steps. */
+  speed = 1;
   /** QA-only schedule of actions keyed by tick. */
   private schedule: TimedAction[] = [];
   /** Tick at which each player action was actually accepted. */
@@ -59,9 +61,10 @@ export class Driver {
   advance(seconds: number): SimEvent[] {
     const out: SimEvent[] = [];
     if (this.phase !== 'running') return out;
-    this.acc += Math.max(0, seconds);
+    this.acc += Math.max(0, seconds) * this.speed;
+    const cap = MAX_STEPS_PER_ADVANCE * this.speed;
     let steps = 0;
-    while (this.acc >= DT - 1e-9 && steps < MAX_STEPS_PER_ADVANCE) {
+    while (this.acc >= DT - 1e-9 && steps < cap) {
       this.acc -= DT;
       steps++;
       while (this.schedule.length && this.schedule[0][0] <= this.sim.state.tick) {
@@ -72,7 +75,7 @@ export class Driver {
       out.push(...this.sim.events);
       if (this.sim.state.outcome !== 'running') { this.phase = 'ended'; this.acc = 0; break; }
     }
-    if (steps === MAX_STEPS_PER_ADVANCE) this.acc = Math.min(this.acc, DT);
+    if (steps === cap) this.acc = Math.min(this.acc, DT);
     return out;
   }
 }

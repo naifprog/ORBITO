@@ -1,24 +1,26 @@
 /**
  * Application shell: screens (home, levels, settings, game), overlays (pause, win, fail,
- * confirm) and wiring between the pure engine, renderer, audio, haptics and save.
+ * confirm, mechanic tips) and wiring between the pure engine, renderer, audio, haptics and save.
  */
-import { TICKS_PER_SECOND } from '../core/sim';
-import type { Action, TimedAction } from '../core/types';
-import { swipeCutsRope } from '../core/geometry';
-import { Driver } from '../game/driver';
-import { computeHint, isStaticStart, type HintState } from '../game/hint';
-import { Renderer, type FadingRope, type Particle, COLORS } from '../game/renderer';
-import { Audio, Haptics, type Sfx } from '../game/audio';
-import { LEVELS } from '../levels/levels';
-import { SaveStore, LEVEL_COUNT, type Locale } from '../storage/save';
-import { setLocale, t } from '../i18n/i18n';
-import type { StringKey } from '../i18n/strings';
-import { h, svg, ICON, starsRow } from './dom';
+import { TICKS_PER_SECOND } from '../core/sim.ts';
+import type { Action, TimedAction } from '../core/types.ts';
+import { swipeCutsRope } from '../core/geometry.ts';
+import { Driver } from '../game/driver.ts';
+import { computeHint, isStaticStart, type HintState } from '../game/hint.ts';
+import { Renderer, type FadingRope, type Particle, COLORS, fanButton, FAN_BUTTON_R } from '../game/renderer.ts';
+import { Audio, Haptics, type Sfx } from '../game/audio.ts';
+import { LEVELS, SECTORS, SECTOR_SIZE, sectorOf, levelName, sectorName, type Level } from '../levels/campaign.ts';
+import type { SaveStore, Locale } from '../storage/save.ts';
+import { getLocale, setLocale, t } from '../i18n/i18n.ts';
+import { STRINGS, type StringKey } from '../i18n/strings.ts';
+import { h, svg, ICON, starsRow } from './dom.ts';
 
 /** Touch tolerance for rope cutting, in CSS pixels (converted to world units). */
 const CUT_TOLERANCE_PX = 14;
 /** Extra radius around the orb (CSS px) that counts as tapping the bubble. */
 const POP_TOLERANCE_PX = 24;
+/** Extra radius around a switch-fan button (CSS px). */
+const FAN_TOLERANCE_PX = 16;
 
 type Screen = 'home' | 'levels' | 'settings' | 'game';
 
@@ -26,24 +28,32 @@ export interface AppOptions {
   root: HTMLElement;
   store: SaveStore;
   qa: boolean;
+  /** QA: game-time multiplier (default 1) */
+  speed?: number;
+  /** QA: do not show mechanic tips */
+  noTips?: boolean;
 }
 
 export class App {
   readonly root: HTMLElement;
   readonly store: SaveStore;
   readonly qa: boolean;
+  readonly speed: number;
+  readonly noTips: boolean;
   readonly audio = new Audio();
   readonly haptics = new Haptics();
   screen: Screen = 'home';
   game: GameSession | null = null;
   private overlay: HTMLElement | null = null;
-  readonly reducedMotion: boolean;
+  private readonly osReducedMotion: boolean;
 
   constructor(opts: AppOptions) {
     this.root = opts.root;
     this.store = opts.store;
     this.qa = opts.qa;
-    this.reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.speed = opts.qa ? Math.max(1, Math.min(32, opts.speed ?? 1)) : 1;
+    this.noTips = !!opts.noTips;
+    this.osReducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.applySettings();
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
@@ -60,11 +70,17 @@ export class App {
     document.addEventListener('pointerdown', () => this.audio.unlock(), { capture: true });
   }
 
+  /** Reduced motion: the OS preference or the in-game setting. */
+  get reducedMotion(): boolean {
+    return this.osReducedMotion || !this.store.data.settings.motion;
+  }
+
   applySettings(): void {
     const s = this.store.data.settings;
     setLocale(s.locale);
     this.audio.enabled = s.sound;
     this.haptics.enabled = s.haptics;
+    document.documentElement.classList.toggle('still', this.reducedMotion);
   }
 
   sfx(s: Sfx, buzz?: number | number[]): void {
@@ -75,7 +91,7 @@ export class App {
   private handleBack(): void {
     history.pushState({ orbito: true }, '');
     if (this.overlay) return; // dialogs handle their own buttons
-    if (this.screen === 'game') this.game?.requestExit();
+    if (this.screen === 'game') void this.game?.requestExit();
     else if (this.screen !== 'home') this.showHome();
   }
 
@@ -83,6 +99,7 @@ export class App {
     if (this.screen === 'game' && screen !== 'game') { this.game?.destroy(); this.game = null; }
     this.closeOverlay();
     this.screen = screen;
+    el.classList.add('enter');
     this.root.replaceChildren(el);
     this.root.dataset.screen = screen;
     const first = el.querySelector<HTMLElement>('[data-autofocus]');
@@ -121,85 +138,138 @@ export class App {
     });
   }
 
+  // ---------- helpers ----------
+  /** Number of levels completed (any stars). */
+  get cleared(): number {
+    return LEVELS.filter((l) => this.store.data.best[l.id]).length;
+  }
+
+  /** The level "Play" opens: the first unlocked level without a completion, else the last unlocked. */
+  get nextIndex(): number {
+    const d = this.store.data;
+    for (let n = 1; n <= d.highestUnlocked; n++) if (!d.best[LEVELS[n - 1].id]) return n - 1;
+    return Math.min(LEVELS.length, d.highestUnlocked) - 1;
+  }
+
   // ---------- screens ----------
   showHome(): void {
+    const loc = getLocale();
+    const allDone = this.cleared === LEVELS.length;
+    const next = this.nextIndex;
+    const chip = h('div', { class: 'chip', 'data-testid': 'home-progress' },
+      h('span', {}, t('home.progress', { n: this.cleared, total: LEVELS.length })),
+      h('span', { class: 'dot' }, '•'),
+      svg(ICON.starOn), h('span', {}, String(this.store.totalStars())));
     const el = h('section', { class: 'screen home', 'data-testid': 'home' },
-      svg(ICON.logo, 'logo'),
-      h('h1', {}, t('app.title')),
-      h('p', {}, t('app.tagline')),
+      h('div', { class: 'home-orbits', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
+      h('div', { class: 'brand' },
+        svg(ICON.mark, 'mark'),
+        h('h1', { class: 'wordmark', 'aria-label': t('app.title') }, svg(ICON.wordmark)),
+        h('p', { class: 'name-ar', lang: 'ar', 'aria-hidden': loc === 'ar' ? undefined : 'true' }, 'أوربيتو'),
+        h('p', { class: 'tagline' }, t('app.tagline'))),
+      chip,
       h('div', { class: 'menu' },
-        h('button', { class: 'primary', 'data-testid': 'btn-continue', 'data-autofocus': true, onclick: () => this.continueGame() }, t('home.continue')),
-        h('button', { 'data-testid': 'btn-levels', onclick: () => this.showLevels() }, t('home.levels')),
-        h('button', { 'data-testid': 'btn-settings', onclick: () => this.showSettings() }, t('home.settings'))),
-      h('small', {}, t('home.prototype'), ' ', this.qa ? h('span', { class: 'badge', 'data-testid': 'qa-badge' }, 'QA') : ''));
+        h('button', { class: 'primary big', 'data-testid': 'btn-continue', 'data-autofocus': true, onclick: () => this.continueGame() },
+          svg(ICON.play, 'flip-rtl'),
+          h('span', {}, this.cleared ? t('home.continue') : t('home.play')),
+          allDone ? '' : h('small', {}, t('levels.level', { n: next + 1 }))),
+        h('div', { class: 'menu-row' },
+          h('button', { class: 'glass', 'data-testid': 'btn-levels', onclick: () => this.showLevels() }, svg(ICON.grid), h('span', {}, t('home.levels'))),
+          h('button', { class: 'glass', 'data-testid': 'btn-settings', onclick: () => this.showSettings() }, svg(ICON.settings), h('span', {}, t('home.settings'))))),
+      h('small', { class: 'version' }, t('home.version'), ' ', this.qa ? h('span', { class: 'badge', 'data-testid': 'qa-badge' }, 'QA') : ''));
     this.mount('home', el);
   }
 
   continueGame(): void {
-    const d = this.store.data;
-    // First unlocked level without a completion, else the level list.
-    for (let n = 1; n <= d.highestUnlocked; n++) {
-      if (!d.best[LEVELS[n - 1].id]) { this.startLevel(n - 1); return; }
-    }
-    this.showLevels();
+    if (this.cleared === LEVELS.length) { this.showLevels(); return; }
+    this.startLevel(this.nextIndex);
   }
 
-  showLevels(): void {
-    const grid = h('div', { class: 'grid', 'data-testid': 'level-grid' });
-    LEVELS.forEach((lvl, i) => {
-      const n = i + 1;
-      const unlocked = this.store.isUnlocked(n);
-      const best = this.store.data.best[lvl.id];
-      const label = unlocked
-        ? `${t('levels.level', { n })}: ${t(lvl.nameKey as StringKey)}${best ? `، ${t('levels.stars', { n: best.stars })}` : ''}`
-        : `${t('levels.level', { n })}: ${t('levels.locked')}`;
-      const btn = h('button', {
-        class: `level-btn${unlocked ? '' : ' locked'}`,
-        'data-testid': `level-${n}`,
-        'aria-label': label,
-        'aria-disabled': unlocked ? undefined : 'true',
-        onclick: () => {
-          if (unlocked) this.startLevel(i);
-          else { btn.classList.remove('nudge'); void btn.offsetWidth; btn.classList.add('nudge'); }
+  showLevels(focus = this.nextIndex): void {
+    const loc = getLocale();
+    const d = this.store.data;
+    const list = h('div', { class: 'sectors', 'data-testid': 'level-grid' });
+    let focusEl: HTMLElement | null = null;
+    for (const sec of SECTORS) {
+      const levels = LEVELS.slice(sec.index * SECTOR_SIZE, (sec.index + 1) * SECTOR_SIZE);
+      if (!levels.length) continue;
+      const done = levels.filter((l) => d.best[l.id]).length;
+      const stars = levels.reduce((s, l) => s + (d.best[l.id]?.stars ?? 0), 0);
+      const open = this.store.isUnlocked(sec.index * SECTOR_SIZE + 1);
+      const tiles = h('div', { class: 'tiles' });
+      levels.forEach((lvl, k) => {
+        const i = sec.index * SECTOR_SIZE + k;
+        const n = i + 1;
+        const unlocked = this.store.isUnlocked(n);
+        const best = d.best[lvl.id];
+        const name = levelName(lvl, loc);
+        const label = unlocked
+          ? `${t('levels.level', { n })}: ${name}${lvl.boss ? ` (${t('levels.challengeLong')})` : ''}${best ? `، ${t('levels.stars', { n: best.stars })}` : ''}`
+          : `${t('levels.level', { n })}: ${t('levels.locked')}`;
+        const cls = ['level-btn', unlocked ? '' : 'locked', lvl.boss ? 'boss' : '', best ? 'done' : '', i === focus && unlocked ? 'current' : ''].filter(Boolean).join(' ');
+        const btn = h('button', {
+          class: cls,
+          'data-testid': `level-${n}`,
+          'aria-label': label,
+          title: unlocked ? name : undefined,
+          'aria-disabled': unlocked ? undefined : 'true',
+          onclick: () => {
+            if (unlocked) this.startLevel(i);
+            else { btn.classList.remove('nudge'); void btn.offsetWidth; btn.classList.add('nudge'); }
+          },
         },
-      },
-      h('span', { class: 'n' }, String(n)),
-      h('span', { class: 'name' }, unlocked ? t(lvl.nameKey as StringKey) : t('levels.locked')),
-      unlocked ? starsRow(best?.stars ?? 0) : svg(ICON.lock));
-      grid.append(btn);
-    });
-    const el = h('section', { class: 'screen', 'data-testid': 'levels' },
+        lvl.boss ? svg(ICON.flare, 'boss-mark') : '',
+        h('span', { class: 'n' }, String(n)),
+        unlocked ? starsRow(best?.stars ?? 0) : svg(ICON.lock, 'lock'));
+        if (i === focus) focusEl = btn;
+        tiles.append(btn);
+      });
+      list.append(h('section', { class: `sector${open ? '' : ' closed'}`, 'data-testid': `sector-${sec.index + 1}`, style: `--accent:${sec.theme[2]};--top:${sec.theme[0]}` },
+        h('div', { class: 'sector-head' },
+          h('span', { class: 'sector-no' }, t('levels.sector', { n: sec.index + 1 })),
+          h('h2', {}, sectorName(sec, loc)),
+          h('span', { class: 'sector-meta' }, t('levels.sectorProgress', { done, total: levels.length, stars, max: levels.length * 3 })),
+          h('div', { class: 'bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': levels.length, 'aria-valuenow': done }, h('i', { style: `width:${(done / levels.length) * 100}%` }))),
+        open ? '' : h('p', { class: 'sector-lock' }, svg(ICON.lock), t('levels.sectorLocked')),
+        tiles));
+    }
+    const el = h('section', { class: 'screen levels', 'data-testid': 'levels' },
       h('div', { class: 'header' },
-        h('button', { class: 'icon', 'aria-label': t('common.back'), 'data-testid': 'btn-back', 'data-autofocus': true, onclick: () => this.showHome() }, svg(ICON.back, 'flip-rtl')),
-        h('h1', {}, t('levels.title'))),
-      h('div', { class: 'scroll' }, grid));
+        h('button', { class: 'icon glass', 'aria-label': t('common.back'), 'data-testid': 'btn-back', 'data-autofocus': true, onclick: () => this.showHome() }, svg(ICON.back, 'flip-rtl')),
+        h('h1', {}, t('levels.title')),
+        h('span', { class: 'chip small', 'data-testid': 'total-stars' }, svg(ICON.starOn), `${this.store.totalStars()}/${LEVELS.length * 3}`)),
+      h('div', { class: 'scroll', 'data-testid': 'levels-scroll' }, list));
     this.mount('levels', el);
+    (focusEl as HTMLElement | null)?.scrollIntoView({ block: 'center' });
   }
 
   showSettings(note = ''): void {
     const s = this.store.data.settings;
-    const seg = (items: [string, string, boolean, () => void, string][]) =>
-      h('div', { class: 'seg', role: 'group' }, ...items.map(([label, , pressed, fn, id]) =>
-        h('button', { 'aria-pressed': String(pressed), 'data-testid': id, onclick: fn }, label)));
-    const toggle = (key: 'sound' | 'haptics', id: string) => seg([
-      [t('settings.on'), 'on', s[key], () => { this.store.updateSettings({ [key]: true }); this.applySettings(); this.showSettings(); }, `${id}-on`],
-      [t('settings.off'), 'off', !s[key], () => { this.store.updateSettings({ [key]: false }); this.applySettings(); this.showSettings(); }, `${id}-off`],
-    ]);
+    const toggle = (key: 'sound' | 'haptics' | 'motion', id: string, label: StringKey) => {
+      const on = s[key];
+      return h('div', { class: 'row' },
+        h('span', { id: `${id}-label` }, t(label)),
+        h('button', {
+          class: `switch${on ? ' on' : ''}`, role: 'switch', 'aria-checked': String(on), 'aria-labelledby': `${id}-label`, 'data-testid': `${id}-toggle`,
+          onclick: () => { this.store.updateSettings({ [key]: !on }); this.applySettings(); if (key === 'sound' && !on) this.sfx('tap'); this.showSettings(); },
+        }, h('i')));
+    };
     const setLang = (l: Locale) => { this.store.updateSettings({ locale: l }); this.applySettings(); this.showSettings(); };
     const noteEl = h('p', { class: 'note', role: 'status', 'data-testid': 'settings-note' }, note);
     const el = h('section', { class: 'screen settings', 'data-testid': 'settings' },
       h('div', { class: 'header' },
-        h('button', { class: 'icon', 'aria-label': t('common.back'), 'data-testid': 'btn-back', 'data-autofocus': true, onclick: () => this.showHome() }, svg(ICON.back, 'flip-rtl')),
+        h('button', { class: 'icon glass', 'aria-label': t('common.back'), 'data-testid': 'btn-back', 'data-autofocus': true, onclick: () => this.showHome() }, svg(ICON.back, 'flip-rtl')),
         h('h1', {}, t('settings.title'))),
-      h('div', { class: 'scroll', style: 'display:flex;flex-direction:column;gap:10px' },
-        h('div', { class: 'row' }, h('span', {}, t('settings.language')), seg([
-          [t('lang.ar'), 'ar', s.locale === 'ar', () => setLang('ar'), 'lang-ar'],
-          [t('lang.en'), 'en', s.locale === 'en', () => setLang('en'), 'lang-en'],
-        ])),
-        h('div', { class: 'row' }, h('span', {}, t('settings.sound')), toggle('sound', 'sound')),
-        h('div', { class: 'row' }, h('span', {}, t('settings.haptics')), toggle('haptics', 'haptics')),
+      h('div', { class: 'scroll stack' },
+        h('div', { class: 'row' }, h('span', {}, t('settings.language')), h('div', { class: 'seg', role: 'group' },
+          h('button', { 'aria-pressed': String(s.locale === 'ar'), 'data-testid': 'lang-ar', onclick: () => setLang('ar') }, t('lang.ar')),
+          h('button', { 'aria-pressed': String(s.locale === 'en'), 'data-testid': 'lang-en', onclick: () => setLang('en') }, t('lang.en')))),
+        toggle('sound', 'sound', 'settings.sound'),
+        toggle('haptics', 'haptics', 'settings.haptics'),
+        toggle('motion', 'motion', 'settings.motion'),
         h('button', { class: 'danger', 'data-testid': 'btn-reset', onclick: () => void this.resetFlow() }, t('settings.reset')),
         noteEl,
+        h('div', { class: 'about' }, svg(ICON.mark, 'about-mark'), h('span', {}, t('settings.version'))),
         this.qa ? h('p', { class: 'note' }, h('span', { class: 'badge' }, t('settings.qa'))) : ''));
     this.mount('settings', el);
   }
@@ -214,15 +284,16 @@ export class App {
   startLevel(index: number): void {
     if (index < 0 || index >= LEVELS.length) return;
     if (!this.store.isUnlocked(index + 1)) return; // never open a locked level
-    const session = new GameSession(this, index);
-    this.mount('game', session.el);
-    this.game = session;
-    session.mounted();
+    this.openSession(index);
   }
 
   /** QA only: open any level regardless of progress (uses the separate QA save). */
   qaOpenLevel(index: number): void {
     if (!this.qa) return;
+    this.openSession(index);
+  }
+
+  private openSession(index: number): void {
     const session = new GameSession(this, index);
     this.mount('game', session.el);
     this.game = session;
@@ -233,7 +304,7 @@ export class App {
 /** One play session of one level: owns the driver, renderer and input. */
 export class GameSession {
   readonly el: HTMLElement;
-  readonly level: (typeof LEVELS)[number];
+  readonly level: Level;
   readonly driver: Driver;
   private renderer!: Renderer;
   private canvas: HTMLCanvasElement;
@@ -256,29 +327,39 @@ export class GameSession {
   private toastTimer = 0;
   private destroyed = false;
   private readonly staticStart: boolean;
+  private shakeAt = -10;
+  private chargeAt = -10;
 
   constructor(private app: App, readonly index: number) {
     this.level = LEVELS[index];
     this.driver = new Driver(this.level.data);
+    this.driver.speed = app.speed;
     this.staticStart = isStaticStart(this.level.data.start, this.level.data.ropes);
     const n = index + 1;
+    const loc = getLocale();
+    const sec = sectorOf(index);
     this.canvas = h('canvas', { 'data-testid': 'canvas', role: 'img', 'aria-label': '' });
     this.toast = h('div', { class: 'toast', 'aria-live': 'polite', 'data-testid': 'toast' });
-    this.startBtn = h('button', { class: 'primary', 'data-testid': 'btn-start', onclick: () => this.start() }, t('game.start'));
-    const howto = this.level.data.bubbles.length ? `${t('game.howto.cut')} · ${t('game.howto.pop')}` : t('game.howto.cut');
-    this.startBar = h('div', { class: 'startbar' }, h('div', { class: 'howto' }, howto), this.startBtn);
+    this.startBtn = h('button', { class: 'primary', 'data-testid': 'btn-start', onclick: () => this.start() }, svg(ICON.play, 'flip-rtl'), h('span', {}, t('game.start')));
+    const d = this.level.data;
+    const howto = [t('game.howto.cut')];
+    if (d.bubbles.length) howto.push(t('game.howto.pop'));
+    if (d.fans.some((f) => (f[6] ?? 0) > 0)) howto.push(t('game.howto.fan'));
+    this.startBar = h('div', { class: 'startbar' }, h('div', { class: 'howto' }, howto.join(' · ')), this.startBtn);
     this.srActions = h('div', { class: 'sr-actions' });
     this.stage = h('div', { class: 'stage' }, this.canvas, this.toast, this.startBar, this.srActions);
     this.starCounter = h('span', { class: 'counter', 'data-testid': 'star-counter', 'aria-label': t('game.stars', { n: 0 }) });
-    this.el = h('section', { class: 'screen game', 'data-testid': 'game', 'data-level': this.level.id },
+    this.el = h('section', { class: `screen game${this.level.boss ? ' is-boss' : ''}`, 'data-testid': 'game', 'data-level': this.level.id, style: `--accent:${sec.theme[2]};--top:${sec.theme[0]};--bottom:${sec.theme[1]}` },
       h('div', { class: 'hud' },
-        h('button', { class: 'icon', 'aria-label': t('common.back'), 'data-testid': 'btn-game-back', onclick: () => this.requestExit() }, svg(ICON.back, 'flip-rtl')),
+        h('button', { class: 'icon glass', 'aria-label': t('common.back'), 'data-testid': 'btn-game-back', onclick: () => void this.requestExit() }, svg(ICON.back, 'flip-rtl')),
         h('div', { class: 'title' },
-          h('b', { 'data-testid': 'level-title' }, `${t('game.levelNo', { n })} · ${t(this.level.nameKey as StringKey)}`),
-          h('span', { 'data-testid': 'level-goal' }, t('game.goal'))),
+          h('b', { 'data-testid': 'level-title', 'aria-label': `${t('game.levelNo', { n })} · ${levelName(this.level, loc)}` }, levelName(this.level, loc)),
+          h('span', { 'data-testid': 'level-goal' },
+            this.level.boss ? h('em', { class: 'boss-tag', 'data-testid': 'boss-tag' }, svg(ICON.flare), t('levels.challenge')) : '',
+            `${t('game.levelNo', { n })} · ${sectorName(sec, loc)}`)),
         this.starCounter,
-        h('button', { class: 'icon', 'aria-label': t('game.hint'), 'data-testid': 'btn-hint', onclick: () => this.toggleHint() }, svg(ICON.hint)),
-        h('button', { class: 'icon', 'aria-label': t('game.pause'), 'data-testid': 'btn-pause', onclick: () => this.pause() }, svg(ICON.pause))),
+        h('button', { class: 'icon glass', 'aria-label': t('game.hint'), 'data-testid': 'btn-hint', onclick: () => this.toggleHint() }, svg(ICON.hint)),
+        h('button', { class: 'icon glass', 'aria-label': t('game.pause'), 'data-testid': 'btn-pause', onclick: () => this.pause() }, svg(ICON.pause))),
       this.stage);
     this.updateCounter();
     this.updateSrActions();
@@ -301,6 +382,7 @@ export class GameSession {
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.frame);
+    this.maybeShowTip();
   }
 
   destroy(): void {
@@ -310,9 +392,27 @@ export class GameSession {
     clearTimeout(this.toastTimer);
   }
 
+  /** One-time explanation the first time a mechanic (or the first challenge level) appears. */
+  private maybeShowTip(): void {
+    if (this.app.noTips) return;
+    const tips = this.app.store.data.tips;
+    const tip = this.level.intro && !tips.includes(this.level.intro) ? this.level.intro
+      : this.level.boss && !tips.includes('challenge') ? 'challenge' : null;
+    if (!tip) return;
+    const key = `tip.${tip}`;
+    if (!(key in STRINGS.ar)) return;
+    const d = h('div', { class: 'dialog tip', 'data-testid': 'tip', 'data-tip': tip },
+      svg(tip === 'challenge' ? ICON.flare : ICON.hint, 'tip-icon'),
+      h('h2', {}, tip === 'challenge' ? t('levels.challengeLong') : t('tip.title')),
+      h('p', {}, t(key as StringKey)),
+      h('div', { class: 'actions' },
+        h('button', { class: 'primary', 'data-testid': 'tip-ok', onclick: () => { this.app.store.markTip(tip); this.app.closeOverlay(); this.startBtn.focus({ preventScroll: true }); } }, t('tip.ok'))));
+    this.app.showOverlay(d);
+  }
+
   // ---------- flow ----------
   start(): void {
-    if (this.driver.phase !== 'ready') return;
+    if (this.driver.phase !== 'ready' || this.app.hasOverlay) return;
     this.app.audio.unlock();
     this.driver.start();
     this.startBar.hidden = true;
@@ -345,7 +445,7 @@ export class GameSession {
       // Declining keeps the round frozen behind the pause menu; nothing is lost.
       if (!(await this.app.confirm(t('confirm.lose')))) { this.showPause(); return; }
     }
-    this.app.showLevels();
+    this.app.showLevels(this.index);
   }
 
   async restart(confirm = true): Promise<void> {
@@ -358,6 +458,9 @@ export class GameSession {
     this.resultHandled = false;
     this.fading = [];
     this.particles = [];
+    this.shakeAt = -10;
+    this.chargeAt = -10;
+    delete this.el.dataset.result;
     this.startBar.hidden = false;
     this.updateCounter();
     this.updateSrActions();
@@ -367,9 +470,10 @@ export class GameSession {
   private showPause(): void {
     const d = h('div', { class: 'dialog', 'data-testid': 'pause' },
       h('h2', {}, t('pause.title')),
+      h('p', { class: 'muted' }, `${t('game.levelNo', { n: this.index + 1 })} · ${levelName(this.level, getLocale())}`),
       h('div', { class: 'actions' },
         h('button', { class: 'primary', 'data-testid': 'btn-resume', onclick: () => { this.app.closeOverlay(); this.driver.resume(); this.last = performance.now(); } }, t('pause.continue')),
-        h('button', { 'data-testid': 'btn-pause-restart', onclick: () => void this.restart() }, t('pause.restart')),
+        h('button', { 'data-testid': 'btn-pause-restart', onclick: () => void this.restart() }, svg(ICON.restart), h('span', {}, t('pause.restart'))),
         h('button', { 'data-testid': 'btn-exit', onclick: () => void this.requestExit() }, t('pause.exit'))));
     this.app.showOverlay(d);
   }
@@ -379,52 +483,61 @@ export class GameSession {
     this.resultHandled = true;
     const s = this.driver.sim.state;
     const stars = this.driver.sim.starCount;
+    const fast = this.app.speed > 1;
     if (s.outcome === 'win') {
       // Progress is committed immediately; the overlay below is presentation only.
       const rec = this.app.store.recordWin(this.index, this.level.id, stars, s.endTick);
       this.app.sfx('win', [20, 40, 30]);
-      this.burst(s.px, s.py, 26, COLORS.orb);
-      this.burst(s.px, s.py, 14, COLORS.star);
+      if (rec.unlocked) this.app.sfx('unlock');
+      this.chargeAt = this.time;
+      this.burst(s.px, s.py, 30, COLORS.orb);
+      this.burst(s.px, s.py, 18, COLORS.reactor);
+      this.burst(s.px, s.py, 12, COLORS.star);
       this.el.dataset.result = 'win';
-      window.setTimeout(() => { if (!this.destroyed) this.showWin(stars, s.endTick, rec.newBest, rec.unlocked); }, this.app.reducedMotion ? 150 : 650);
+      window.setTimeout(() => { if (!this.destroyed) this.showWin(stars, s.endTick, rec.newBest, rec.unlocked); }, this.app.reducedMotion || fast ? 150 : 700);
     } else {
       this.app.sfx('fail', 60);
+      this.shakeAt = this.time;
       this.el.dataset.result = 'fail';
       const reason = (`fail.${s.failReason}`) as StringKey;
-      window.setTimeout(() => { if (!this.destroyed) this.showFail(reason); }, this.app.reducedMotion ? 100 : 450);
+      window.setTimeout(() => { if (!this.destroyed) this.showFail(reason); }, this.app.reducedMotion || fast ? 100 : 500);
     }
   }
 
   private showWin(stars: number, endTick: number, newBest: boolean, unlocked: number | null): void {
-    const last = this.index === LEVEL_COUNT - 1;
+    const last = this.index === LEVELS.length - 1;
     const secs = ((endTick + 1) / TICKS_PER_SECOND).toFixed(2);
     const big = starsRow(stars);
     big.className = 'big-stars';
     big.setAttribute('aria-label', t('win.stars', { n: stars }));
-    const d = h('div', { class: 'dialog', 'data-testid': 'win', 'data-stars': stars, 'data-tick': endTick },
+    const sectorDone = (this.index + 1) % SECTOR_SIZE === 0;
+    const d = h('div', { class: `dialog win${this.level.boss ? ' boss' : ''}`, 'data-testid': 'win', 'data-stars': stars, 'data-tick': endTick },
       h('h2', {}, last ? t('complete.title') : t('win.title')),
       big,
       h('p', {}, t('win.stars', { n: stars })),
-      h('p', {}, t('win.time', { s: secs })),
+      h('p', { class: 'muted' }, t('win.time', { s: secs })),
       newBest ? h('span', { class: 'badge tag' }, t('win.newBest')) : '',
-      unlocked ? h('p', { 'data-testid': 'unlocked' }, t('win.unlocked', { n: unlocked })) : '',
+      this.level.boss ? h('p', { class: 'boss-line' }, svg(ICON.flare), t('win.challenge')) : '',
+      sectorDone && !last ? h('p', { class: 'sector-line' }, t('win.sectorDone', { name: sectorName(sectorOf(this.index), getLocale()) })) : '',
+      unlocked ? h('p', { class: 'unlocked', 'data-testid': 'unlocked' }, svg(ICON.check), t('win.unlocked', { n: unlocked })) : '',
       last ? h('p', {}, t('complete.body')) : '',
       h('div', { class: 'actions' },
         last
           ? h('button', { class: 'primary', 'data-testid': 'btn-complete-home', onclick: () => this.app.showHome() }, t('complete.home'))
-          : h('button', { class: 'primary', 'data-testid': 'btn-next', onclick: () => this.app.startLevel(this.index + 1) }, t('win.next')),
-        h('button', { 'data-testid': 'btn-replay', onclick: () => void this.restart(false) }, t('win.replay')),
-        h('button', { 'data-testid': 'btn-win-levels', onclick: () => this.app.showLevels() }, t('win.levels'))));
+          : h('button', { class: 'primary', 'data-testid': 'btn-next', onclick: () => this.app.startLevel(this.index + 1) }, h('span', {}, t('win.next')), svg(ICON.next, 'flip-rtl')),
+        h('div', { class: 'actions-row' },
+          h('button', { 'data-testid': 'btn-replay', onclick: () => void this.restart(false) }, svg(ICON.restart), h('span', {}, t('win.replay'))),
+          h('button', { 'data-testid': 'btn-win-levels', onclick: () => this.app.showLevels(Math.min(LEVELS.length - 1, this.index + 1)) }, svg(ICON.grid), h('span', {}, t('win.levels'))))));
     this.app.showOverlay(d);
   }
 
   private showFail(reason: StringKey): void {
-    const d = h('div', { class: 'dialog', 'data-testid': 'fail', 'data-reason': this.driver.sim.state.failReason ?? '' },
+    const d = h('div', { class: 'dialog fail', 'data-testid': 'fail', 'data-reason': this.driver.sim.state.failReason ?? '' },
       h('h2', {}, t('fail.title')),
       h('p', { 'data-testid': 'fail-reason' }, t(reason)),
       h('div', { class: 'actions' },
-        h('button', { class: 'primary', 'data-testid': 'btn-retry', onclick: () => void this.restart(false) }, t('fail.retry')),
-        h('button', { 'data-testid': 'btn-fail-levels', onclick: () => this.app.showLevels() }, t('win.levels'))));
+        h('button', { class: 'primary', 'data-testid': 'btn-retry', onclick: () => void this.restart(false) }, svg(ICON.restart), h('span', {}, t('fail.retry'))),
+        h('button', { 'data-testid': 'btn-fail-levels', onclick: () => this.app.showLevels(this.index) }, svg(ICON.grid), h('span', {}, t('win.levels')))));
     this.app.showOverlay(d);
   }
 
@@ -437,6 +550,7 @@ export class GameSession {
 
   toggleHint(): void {
     this.hintOn = !this.hintOn;
+    this.el.classList.toggle('hint-on', this.hintOn);
     if (this.hintOn) this.showHintToast();
     else this.showToast('');
   }
@@ -447,7 +561,10 @@ export class GameSession {
     const sol = this.level.solution;
     const idx = sol.findIndex(([, a]) => a === hs.action);
     const timed = idx > 0 || (idx === 0 && !this.staticStart);
-    this.showToast(hs.action === 'pop' ? t('game.hint.pop') : timed ? t('game.hint.cutTimed') : t('game.hint.cut'), 3000);
+    const key: StringKey = hs.action === 'pop' ? 'game.hint.pop'
+      : hs.action.startsWith('fan:') ? (timed ? 'game.hint.fan' : 'game.hint.fanNow')
+        : timed ? 'game.hint.cutTimed' : 'game.hint.cut';
+    this.showToast(t(key), 3000);
   }
 
   private showToast(msg: string, ms = 0): void {
@@ -474,12 +591,20 @@ export class GameSession {
       this.startBtn.classList.add('nudge');
       return;
     }
-    // Pop fires on press (not release) so the timing matches the player's intent.
+    // Taps act on press (not release) so the timing matches the player's intent.
     const s = this.driver.sim.state;
     if (s.mode === 'bubble' && s.activeBubble >= 0) {
       const r = this.level.data.bubbles[s.activeBubble][2] + POP_TOLERANCE_PX / this.renderer.scale;
-      if (Math.hypot(p.x - s.px, p.y - s.py) <= r) this.act('pop');
+      if (Math.hypot(p.x - s.px, p.y - s.py) <= r) { this.act('pop'); return; }
     }
+    let best = -1, bestD = Infinity;
+    this.level.data.fans.forEach((f, i) => {
+      if ((f[6] ?? 0) === 0) return;
+      const b = fanButton(f);
+      const dd = Math.hypot(p.x - b.x, p.y - b.y);
+      if (dd <= FAN_BUTTON_R + FAN_TOLERANCE_PX / this.renderer.scale && dd < bestD) { best = i; bestD = dd; }
+    });
+    if (best >= 0) { this.act(`fan:${best}`); this.gesture.cut = true; }
   };
 
   private onMove = (e: PointerEvent): void => {
@@ -491,7 +616,7 @@ export class GameSession {
     if (!g.cut && this.driver.phase === 'running') {
       const s = this.driver.sim.state;
       const tol = CUT_TOLERANCE_PX / this.renderer.scale;
-      // v0.1: one swipe cuts at most one rope; pick the rope nearest the swipe.
+      // One swipe cuts at most one rope; pick the rope nearest the swipe.
       for (const r of this.level.data.ropes) {
         if (!s.ropes.includes(r[0])) continue;
         if (swipeCutsRope(g.last, p, { x: r[1], y: r[2] }, { x: s.px, y: s.py }, tol, 10)) {
@@ -531,24 +656,32 @@ export class GameSession {
     this.last = now;
     this.time += dt;
     const events = this.driver.advance(dt);
+    let refresh = false;
     for (const ev of events) {
       switch (ev.type) {
-        case 'cut': this.app.sfx('cut', 12); break;
+        case 'cut': this.app.sfx('cut', 12); refresh = true; break;
         case 'star': {
           const st = this.level.data.stars[ev.star];
           this.app.sfx('star', 8);
-          this.burst(st[0], st[1], 10, COLORS.star);
+          this.burst(st[0], st[1], 12, COLORS.star);
           this.updateCounter();
           break;
         }
         case 'bounce': this.app.sfx('bounce', 10); break;
-        case 'bubble': this.app.sfx('bubble'); this.updateSrActions(); break;
-        case 'pop': this.app.sfx('pop', 10); this.burst(this.driver.sim.state.px, this.driver.sim.state.py, 8, '#BFDDF8'); this.updateSrActions(); break;
+        case 'shatter': {
+          const p = this.level.data.platforms[ev.platform];
+          this.app.sfx('shatter', 18);
+          this.burst((p[0] + p[1]) / 2, p[2] + 4, 16, COLORS.crystal);
+          break;
+        }
+        case 'fan': this.app.sfx(ev.on ? 'switchOn' : 'switchOff', 8); refresh = true; break;
+        case 'bubble': this.app.sfx('bubble'); refresh = true; break;
+        case 'pop': this.app.sfx('pop', 10); this.burst(this.driver.sim.state.px, this.driver.sim.state.py, 10, '#BFDDF8'); refresh = true; break;
         case 'portal': this.app.sfx('portal', 10); break;
         default: break;
       }
     }
-    if (events.some((e) => e.type === 'cut')) this.updateSrActions();
+    if (refresh) this.updateSrActions();
     if (this.driver.phase === 'ended') this.onEnded();
     this.particles = this.particles.filter((p) => this.time - p.born < p.life);
     this.fading = this.fading.filter((f) => this.time - f.born < 0.5);
@@ -559,13 +692,17 @@ export class GameSession {
   private render(): void {
     if (!this.renderer) return;
     const s = this.driver.sim.state;
+    const still = this.app.reducedMotion;
     this.renderer.draw(this.level.data, s, {
       time: this.time,
       hint: this.hintState(),
       fading: this.fading,
-      particles: this.app.reducedMotion ? [] : this.particles,
-      reducedMotion: this.app.reducedMotion,
+      particles: still ? [] : this.particles,
+      reducedMotion: still,
       trail: this.trail,
+      theme: sectorOf(this.index).theme,
+      shake: Math.max(0, 1 - (this.time - this.shakeAt) / 0.4),
+      charge: this.chargeAt > 0 ? Math.max(0, Math.min(1, (this.time - this.chargeAt) / 0.5)) : 0,
     });
     this.canvas.setAttribute('aria-label', t('a11y.canvas', { state: t(`a11y.state.${s.mode}` as StringKey), stars: this.driver.sim.starCount }));
     this.el.dataset.tick = String(s.tick);
@@ -576,8 +713,8 @@ export class GameSession {
     if (this.app.reducedMotion) return;
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + Math.random() * 0.3;
-      const sp = 40 + Math.random() * 70;
-      this.particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, born: this.time, life: 0.5 + Math.random() * 0.3, color, size: 1.5 + Math.random() * 2 });
+      const sp = 40 + Math.random() * 80;
+      this.particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, born: this.time, life: 0.5 + Math.random() * 0.4, color, size: 1.5 + Math.random() * 2.2 });
     }
   }
 
@@ -585,6 +722,9 @@ export class GameSession {
     const n = this.driver.sim.starCount;
     this.starCounter.replaceChildren(svg(ICON.starOn), `${n}/3`);
     this.starCounter.setAttribute('aria-label', t('game.stars', { n }));
+    this.starCounter.classList.remove('pulse');
+    void this.starCounter.offsetWidth;
+    if (n) this.starCounter.classList.add('pulse');
   }
 
   /** Keyboard / screen-reader equivalents of the touch gestures (visible on focus). */
@@ -594,6 +734,9 @@ export class GameSession {
     if (this.driver.phase !== 'ready') {
       for (const id of s.ropes) btns.push(h('button', { 'data-testid': `sr-cut-${id}`, onclick: () => this.act(`cut:${id}`) }, t('a11y.cutRope', { id })));
       if (s.mode === 'bubble') btns.push(h('button', { 'data-testid': 'sr-pop', onclick: () => this.act('pop') }, t('a11y.pop')));
+      this.level.data.fans.forEach((f, i) => {
+        if ((f[6] ?? 0) > 0) btns.push(h('button', { 'data-testid': `sr-fan-${i}`, onclick: () => this.act(`fan:${i}`) }, t('a11y.toggleFan', { n: i + 1 })));
+      });
     }
     this.srActions.replaceChildren(...btns);
   }

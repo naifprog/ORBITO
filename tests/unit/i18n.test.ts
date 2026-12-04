@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { STRINGS } from '../../src/i18n/strings';
-import { setLocale, t } from '../../src/i18n/i18n';
-import { LEVELS } from '../../src/levels/levels';
+import { STRINGS } from '../../src/i18n/strings.ts';
+import { setLocale, t } from '../../src/i18n/i18n.ts';
+import { LEVELS, SECTORS } from '../../src/levels/campaign.ts';
 
 describe('i18n', () => {
   it('Arabic and English have the same keys, all non-empty', () => {
@@ -11,11 +11,10 @@ describe('i18n', () => {
     for (const loc of ['ar', 'en'] as const) for (const v of Object.values(STRINGS[loc])) expect(v.trim()).not.toBe('');
   });
 
-  it('every level has a name in both languages', () => {
-    for (const l of LEVELS) {
-      expect(STRINGS.ar).toHaveProperty(l.nameKey);
-      expect(STRINGS.en).toHaveProperty(l.nameKey);
-    }
+  it('every level and sector has a name in both languages; every mechanic intro has a tip', () => {
+    for (const l of LEVELS) { expect(l.name[0]).toMatch(/[\u0600-\u06FF]/); expect(l.name[1]).toMatch(/[A-Za-z]/); }
+    for (const s of SECTORS) { expect(s.name[0]).toMatch(/[\u0600-\u06FF]/); expect(s.name[1]).toMatch(/[A-Za-z]/); }
+    for (const l of LEVELS) if (l.intro) expect(STRINGS.ar, l.intro).toHaveProperty(`tip.${l.intro}`);
   });
 
   it('placeholders match between languages', () => {

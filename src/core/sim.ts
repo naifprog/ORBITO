@@ -1,5 +1,7 @@
 /**
- * Orbito deterministic physics model v0.1 (GDD section 2).
+ * Orbito deterministic physics model v0.1 (GDD section 2) + v0.2 extensions
+ * (switchable fans, crystal platforms, drifting mines, per-level time limit, up to 3 ropes).
+ * v0.2 fields are optional: v0.1 data behaves bit-for-bit as before.
  *
  * Pure, dependency-free and frame-rate independent: time only advances through
  * integer `step()` calls of DT = 1/120 s. Rendering, audio and storage live elsewhere.
@@ -7,7 +9,7 @@
  * Step order: action -> movement -> collisions (platforms, bubble, portal) -> hazards
  * -> stars -> goal -> bounds -> timeout.
  */
-import type { Action, BallMode, FailReason, LevelData, Outcome, TimedAction } from './types';
+import type { Action, BallMode, FailReason, Hazard, LevelData, Outcome, TimedAction } from './types.ts';
 
 export const WORLD_W = 360;
 export const WORLD_H = 540;
@@ -25,6 +27,8 @@ export type SimEvent =
   | { type: 'bubble'; tick: number; bubble: number }
   | { type: 'portal'; tick: number; portal: number }
   | { type: 'bounce'; tick: number; platform: number }
+  | { type: 'shatter'; tick: number; platform: number }
+  | { type: 'fan'; tick: number; fan: number; on: boolean }
   | { type: 'star'; tick: number; star: number }
   | { type: 'win'; tick: number }
   | { type: 'fail'; tick: number; reason: FailReason };
@@ -49,6 +53,10 @@ export interface SimState {
   /** Index of the bubble currently carrying the ball, or -1. */
   activeBubble: number;
   portalUsed: boolean[];
+  /** v0.2: current on/off state of every fan (fixed fans are always on). */
+  fanOn: boolean[];
+  /** v0.2: crystal platforms that already shattered. */
+  platformBroken: boolean[];
   starsCollected: boolean[];
   outcome: Outcome;
   failReason: FailReason | null;
@@ -90,6 +98,8 @@ export class Simulation {
       bubbleUsed: L.bubbles.map(() => false),
       activeBubble: -1,
       portalUsed: L.portals.map(() => false),
+      fanOn: L.fans.map((f) => (f[6] ?? 0) !== 2),
+      platformBroken: L.platforms.map(() => false),
       starsCollected: L.stars.map(() => false),
       outcome: 'running',
       failReason: null,
@@ -109,6 +119,10 @@ export class Simulation {
     if (s.outcome !== 'running') return false;
     if (action === 'pop') return s.mode === 'bubble';
     if (action.startsWith('cut:')) return s.ropes.includes(action.slice(4));
+    if (action.startsWith('fan:')) {
+      const f = this.level.fans[Number(action.slice(4))];
+      return !!f && (f[6] ?? 0) > 0;
+    }
     return false;
   }
 
@@ -149,6 +163,13 @@ export class Simulation {
 
   private applyAction(action: Action): void {
     const s = this.state;
+    if (action.startsWith('fan:')) {
+      const i = Number(action.slice(4));
+      s.fanOn[i] = !s.fanOn[i];
+      s.mechanicsUsed.add('switch');
+      this.events.push({ type: 'fan', tick: s.tick, fan: i, on: s.fanOn[i] });
+      return;
+    }
     if (action === 'pop') {
       if (s.mode !== 'bubble') return;
       this.events.push({ type: 'pop', tick: s.tick, bubble: s.activeBubble });
@@ -192,7 +213,9 @@ export class Simulation {
     } else if (s.mode === 'free') {
       let ax = 0;
       let ay = GRAVITY;
-      for (const f of L.fans) {
+      for (let fi = 0; fi < L.fans.length; fi++) {
+        const f = L.fans[fi];
+        if (!s.fanOn[fi]) continue;
         if (s.px >= f[0] && s.px <= f[2] && s.py >= f[1] && s.py <= f[3]) {
           ax += f[4];
           ay += f[5];
@@ -209,13 +232,19 @@ export class Simulation {
       if (s.vy > 0) {
         const order = L.platforms.map((_, i) => i).sort((a, b) => L.platforms[a][2] - L.platforms[b][2]);
         for (const i of order) {
-          const [xMin, xMax, y, rest] = L.platforms[i];
+          if (s.platformBroken[i]) continue;
+          const [xMin, xMax, y, rest, kind] = L.platforms[i];
           const top = y - BALL_R;
           if (prevY <= top && s.py > top && s.px >= xMin && s.px <= xMax) {
             s.py = top;
             s.vy = -s.vy * rest;
             s.mechanicsUsed.add('bounce');
             this.events.push({ type: 'bounce', tick: s.tick, platform: i });
+            if (kind === 1) {
+              s.platformBroken[i] = true;
+              s.mechanicsUsed.add('crystal');
+              this.events.push({ type: 'shatter', tick: s.tick, platform: i });
+            }
             break;
           }
         }
@@ -255,8 +284,9 @@ export class Simulation {
     }
 
     // 4. hazards
-    for (const [hx, hy, hr] of L.hazards) {
-      if (Math.hypot(s.px - hx, s.py - hy) <= hr + BALL_R) {
+    for (const h of L.hazards) {
+      const [hx, hy] = hazardPos(h, s.tick);
+      if (Math.hypot(s.px - hx, s.py - hy) <= h[2] + BALL_R) {
         this.end('fail', 'hazard');
         return;
       }
@@ -286,7 +316,7 @@ export class Simulation {
     }
 
     // 8. safety timeout: 600 steps (ticks 0..599), then the round fails and is retried.
-    if (s.tick + 1 >= TIMEOUT_TICKS) {
+    if (s.tick + 1 >= (L.timeLimit ?? TIMEOUT_TICKS)) {
       this.end('fail', 'timeout');
       return;
     }
@@ -302,6 +332,14 @@ export class Simulation {
   }
 }
 
+/** Centre of a (possibly drifting) hazard at a given tick. Static hazards ignore the tick. */
+export function hazardPos(h: Hazard, tick: number): [number, number] {
+  const [x, y, , dx = 0, dy = 0, period = 0] = h;
+  if (!period || (!dx && !dy)) return [x, y];
+  const k = Math.sin((2 * Math.PI * tick) / period);
+  return [x + dx * k, y + dy * k];
+}
+
 export interface ReplayResult {
   outcome: Outcome;
   failReason: FailReason | null;
@@ -312,7 +350,7 @@ export interface ReplayResult {
 }
 
 /** Run a fresh simulation with tick-scheduled actions until it ends (or maxTicks). */
-export function replay(level: LevelData, events: TimedAction[], maxTicks = TIMEOUT_TICKS + 1): ReplayResult {
+export function replay(level: LevelData, events: TimedAction[], maxTicks = (level.timeLimit ?? TIMEOUT_TICKS) + 1): ReplayResult {
   const sim = new Simulation(level);
   const rejected: TimedAction[] = [];
   const sorted = [...events].sort((a, b) => a[0] - b[0]);

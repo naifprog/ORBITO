@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { replay } from '../../src/core/sim';
-import { LEVELS } from '../../src/levels/levels';
-import type { TimedAction } from '../../src/core/types';
+import { replay } from '../../src/core/sim.ts';
+import { LEVELS } from '../../src/levels/levels.ts';
+import type { TimedAction } from '../../src/core/types.ts';
 
 describe('GDD reference solutions (fresh simulation per level)', () => {
   it('has exactly ten levels O01..O10', () => {

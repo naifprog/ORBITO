@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { Driver, MAX_STEPS_PER_ADVANCE } from '../../src/game/driver';
-import { replay } from '../../src/core/sim';
-import { LEVELS } from '../../src/levels/levels';
+import { Driver, MAX_STEPS_PER_ADVANCE } from '../../src/game/driver.ts';
+import { replay } from '../../src/core/sim.ts';
+import { LEVELS } from '../../src/levels/levels.ts';
 
 function playAt(levelIdx: number, fps: number, jitter = 0) {
   const lvl = LEVELS[levelIdx];

@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test';
-import { assertLayout, cutRope, freshStart, trackErrors, worldToPage } from './helpers';
+import { assertLayout, cutRope, dismissTip, freshStart, trackErrors, worldToPage } from './helpers.ts';
+import { LEVELS } from '../../src/levels/campaign.ts';
+
+const IDX = (id: string) => LEVELS.findIndex((l) => l.id === id);
 
 test('home loads in Arabic RTL by default, offline-only, no errors, layout OK', async ({ page }) => {
   const done = trackErrors(page);
@@ -8,12 +11,15 @@ test('home loads in Arabic RTL by default, offline-only, no errors, layout OK', 
   await freshStart(page);
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
-  await expect(page.getByTestId('btn-continue')).toHaveText('متابعة');
+  await expect(page.getByTestId('btn-continue')).toContainText('العب');
   await assertLayout(page);
   await page.getByTestId('btn-levels').click();
   await assertLayout(page);
   await page.getByTestId('level-1').click();
   await expect(page.getByTestId('game')).toBeVisible();
+  await expect(page.getByTestId('tip')).toBeVisible();
+  await assertLayout(page);
+  await dismissTip(page);
   await assertLayout(page);
   expect(external).toEqual([]);
   done();
@@ -23,7 +29,8 @@ test('only level 1 is open; locked levels cannot be entered', async ({ page }) =
   await freshStart(page);
   await page.getByTestId('btn-levels').click();
   await expect(page.getByTestId('level-1')).not.toHaveClass(/locked/);
-  for (let n = 2; n <= 10; n++) await expect(page.getByTestId(`level-${n}`)).toHaveClass(/locked/);
+  await expect(page.locator('[data-testid^=sector-]')).toHaveCount(10);
+  for (let n = 2; n <= 100; n += 7) await expect(page.getByTestId(`level-${n}`)).toHaveClass(/locked/);
   await page.getByTestId('level-2').click({ force: true }); // a real tap on the aria-disabled tile
   await expect(page.getByTestId('levels')).toBeVisible();
   await expect(page.getByTestId('game')).toHaveCount(0);
@@ -36,6 +43,7 @@ test('play level 1 with a real swipe, unlock level 2, progress survives reload',
   await freshStart(page);
   await page.getByTestId('btn-continue').click();
   await expect(page.getByTestId('game')).toHaveAttribute('data-level', 'O01');
+  await dismissTip(page);
   await page.getByTestId('btn-start').click();
   await expect(page.getByTestId('btn-start')).toBeHidden(); // start bar must not cover the play area
   await cutRope(page, info, 180, 30, 180, 100);
@@ -52,32 +60,36 @@ test('play level 1 with a real swipe, unlock level 2, progress survives reload',
   await page.getByTestId('btn-back').click();
   await page.getByTestId('btn-continue').click();
   await expect(page.getByTestId('game')).toHaveAttribute('data-level', 'O02');
+  // the cut tip was seen once; O02 teaches stars
+  await expect(page.getByTestId('tip')).toHaveAttribute('data-tip', 'stars');
   done();
 });
 
 test('replaying a cleared level gives no duplicate unlock and keeps the best', async ({ page }, info) => {
   await freshStart(page);
   await page.getByTestId('btn-continue').click();
+  await dismissTip(page);
   await page.getByTestId('btn-start').click();
   await cutRope(page, info, 180, 30, 180, 100);
   await expect(page.getByTestId('win')).toBeVisible({ timeout: 10_000 });
   await page.getByTestId('btn-replay').click();
   await expect(page.getByTestId('win')).toHaveCount(0);
   await expect(page.getByTestId('btn-start')).toBeVisible();
+  await expect(page.getByTestId('tip')).toHaveCount(0); // a tip is shown once only
   await page.getByTestId('btn-start').click();
   await cutRope(page, info, 180, 30, 180, 100);
   await expect(page.getByTestId('win')).toBeVisible({ timeout: 10_000 });
   await expect(page.getByTestId('unlocked')).toHaveCount(0);
-  const save = await page.evaluate(() => JSON.parse(localStorage.getItem('orbito.save.v1')!));
+  const save = await page.evaluate(() => JSON.parse(localStorage.getItem('orbito.save.v2')!));
   expect(save.highestUnlocked).toBe(2);
   expect(save.best.O01.stars).toBe(3);
 });
 
 test('fail screens show a clear reason and retry restarts with no penalty', async ({ page }) => {
   const done = trackErrors(page);
-  await page.goto('/?qa');
+  await page.goto('/?qa&notips');
   // O04 cut immediately -> the orb leaves the play area
-  await page.evaluate(() => { const o = (window as any).__orbito; o.open(3); o.schedule([[0, 'cut:A']]); });
+  await page.evaluate(() => { const o = (window as any).__orbito; o.open(4); o.schedule([[0, 'cut:A']]); });
   await page.getByTestId('btn-start').click();
   await expect(page.getByTestId('fail')).toBeVisible({ timeout: 10_000 });
   await expect(page.getByTestId('fail')).toHaveAttribute('data-reason', 'bounds');
@@ -95,8 +107,8 @@ test('fail screens show a clear reason and retry restarts with no penalty', asyn
 
 test('background pauses on the same tick; continue resumes from it', async ({ page }) => {
   const done = trackErrors(page);
-  await page.goto('/?qa');
-  await page.evaluate(() => (window as any).__orbito.open(3)); // O04 swings from start
+  await page.goto('/?qa&notips');
+  await page.evaluate(() => (window as any).__orbito.open(4)); // O04 swings from start
   await page.getByTestId('btn-start').click();
   await page.waitForFunction(() => Number(document.querySelector('[data-testid=game]')!.getAttribute('data-tick')) > 20);
   await page.evaluate(() => {
@@ -115,8 +127,8 @@ test('background pauses on the same tick; continue resumes from it', async ({ pa
 });
 
 test('pause menu: exit mid-round asks for confirmation; restart resets the round', async ({ page }) => {
-  await page.goto('/?qa');
-  await page.evaluate(() => (window as any).__orbito.open(3));
+  await page.goto('/?qa&notips');
+  await page.evaluate(() => (window as any).__orbito.open(4));
   await page.getByTestId('btn-start').click();
   await page.waitForFunction(() => Number(document.querySelector('[data-testid=game]')!.getAttribute('data-tick')) > 5);
   await page.getByTestId('btn-pause').click();
@@ -140,17 +152,21 @@ test('settings: switch to English (LTR) and back; toggles persist', async ({ pag
   await page.getByTestId('lang-en').click();
   await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
-  await page.getByTestId('sound-off').click();
-  await page.getByTestId('haptics-off').click();
+  await page.getByTestId('sound-toggle').click();
+  await page.getByTestId('haptics-toggle').click();
+  await expect(page.getByTestId('sound-toggle')).toHaveAttribute('aria-checked', 'false');
   await assertLayout(page);
   await page.reload();
-  await expect(page.getByTestId('btn-continue')).toHaveText('Continue');
+  await expect(page.getByTestId('btn-continue')).toContainText('Play');
   await page.getByTestId('btn-levels').click();
   await page.getByTestId('level-1').click();
-  await expect(page.getByTestId('level-title')).toHaveText('Level 1 · First Drop');
+  await expect(page.getByTestId('level-title')).toHaveText('First Drop');
+  await expect(page.getByTestId('level-goal')).toContainText('Level 1 · First Orbit');
+  await expect(page.getByTestId('tip')).toContainText('Swipe across a rope');
+  await dismissTip(page);
   await assertLayout(page);
-  const save = await page.evaluate(() => JSON.parse(localStorage.getItem('orbito.save.v1')!));
-  expect(save.settings).toEqual({ locale: 'en', sound: false, haptics: false });
+  const save = await page.evaluate(() => JSON.parse(localStorage.getItem('orbito.save.v2')!));
+  expect(save.settings).toEqual({ locale: 'en', sound: false, haptics: false, motion: true });
   await page.getByTestId('btn-game-back').click();
   await page.getByTestId('btn-back').click();
   await page.getByTestId('btn-settings').click();
@@ -162,6 +178,7 @@ test('settings: switch to English (LTR) and back; toggles persist', async ({ pag
 test('reset progress needs two confirmations', async ({ page }, info) => {
   await freshStart(page);
   await page.getByTestId('btn-continue').click();
+  await dismissTip(page);
   await page.getByTestId('btn-start').click();
   await cutRope(page, info, 180, 30, 180, 100);
   await expect(page.getByTestId('win')).toBeVisible({ timeout: 10_000 });
@@ -172,28 +189,28 @@ test('reset progress needs two confirmations', async ({ page }, info) => {
   await page.getByTestId('confirm-yes').click();
   await expect(page.getByTestId('confirm')).toBeVisible(); // second, final confirmation
   await page.getByTestId('confirm-no').click();
-  expect((await page.evaluate(() => JSON.parse(localStorage.getItem('orbito.save.v1')!))).highestUnlocked).toBe(2);
+  expect((await page.evaluate(() => JSON.parse(localStorage.getItem('orbito.save.v2')!))).highestUnlocked).toBe(2);
   await page.getByTestId('btn-reset').click();
   await page.getByTestId('confirm-yes').click();
   await page.getByTestId('confirm-yes').click();
   await expect(page.getByTestId('settings-note')).not.toBeEmpty();
-  expect((await page.evaluate(() => JSON.parse(localStorage.getItem('orbito.save.v1')!))).highestUnlocked).toBe(1);
+  expect((await page.evaluate(() => JSON.parse(localStorage.getItem('orbito.save.v2')!))).highestUnlocked).toBe(1);
 });
 
 test('QA save is separate from the player save', async ({ page }) => {
   await freshStart(page);
-  await page.goto('/?qa');
+  await page.goto('/?qa&notips');
   await page.evaluate(() => { const o = (window as any).__orbito; o.open(0); o.schedule([[0, 'cut:A']]); });
   await page.getByTestId('btn-start').click();
   await expect(page.getByTestId('win')).toBeVisible({ timeout: 10_000 });
-  const keys = await page.evaluate(() => ({ qa: localStorage.getItem('orbito.qa.save.v1'), player: localStorage.getItem('orbito.save.v1') }));
+  const keys = await page.evaluate(() => ({ qa: localStorage.getItem('orbito.qa.save.v2'), player: localStorage.getItem('orbito.save.v2') }));
   expect(keys.qa).not.toBeNull();
   expect(keys.player === null || JSON.parse(keys.player).highestUnlocked === 1).toBe(true);
 });
 
-test('level 10 win shows the prototype-complete screen and returns home', async ({ page }) => {
-  await page.goto('/?qa');
-  await page.evaluate(() => { const o = (window as any).__orbito; o.open(9); o.schedule(o.levels[9].solution); });
+test('level 100 win shows the campaign-complete screen and returns home', async ({ page }) => {
+  await page.goto('/?qa&notips&speed=4');
+  await page.evaluate(() => { const o = (window as any).__orbito; o.open(99); o.schedule(o.levels[99].solution); });
   await page.getByTestId('btn-start').click();
   await expect(page.getByTestId('win')).toBeVisible({ timeout: 10_000 });
   await expect(page.getByTestId('btn-next')).toHaveCount(0);
@@ -203,8 +220,8 @@ test('level 10 win shows the prototype-complete screen and returns home', async 
 });
 
 test('resizing / rotating keeps the play area fitted without scrolling', async ({ page }) => {
-  await page.goto('/?qa');
-  await page.evaluate(() => (window as any).__orbito.open(9));
+  await page.goto('/?qa&notips');
+  await page.evaluate(() => (window as any).__orbito.open(19));
   const vp = page.viewportSize()!;
   await page.setViewportSize({ width: vp.height, height: vp.width });
   await page.waitForTimeout(150);
@@ -219,8 +236,8 @@ test('resizing / rotating keeps the play area fitted without scrolling', async (
 
 test('a real tap on the orb pops the bubble (O08)', async ({ page }, info) => {
   const done = trackErrors(page);
-  await page.goto('/?qa');
-  await page.evaluate(() => { const o = (window as any).__orbito; o.open(7); o.schedule([[0, 'cut:A']]); });
+  await page.goto('/?qa&notips');
+  await page.evaluate((i) => { const o = (window as any).__orbito; o.open(i); o.schedule([[0, 'cut:A']]); }, IDX('O08'));
   await page.getByTestId('btn-start').click();
   await page.waitForFunction(() => (window as any).__orbito.state().mode === 'bubble');
   await page.evaluate(() => (window as any).__orbito.app.game.driver.pause()); // freeze to tap precisely
@@ -236,8 +253,8 @@ test('a real tap on the orb pops the bubble (O08)', async ({ page }, info) => {
 
 test('the free hint highlights without changing the result', async ({ page }) => {
   const done = trackErrors(page);
-  await page.goto('/?qa');
-  await page.evaluate(() => { const o = (window as any).__orbito; o.open(3); o.schedule(o.levels[3].solution); });
+  await page.goto('/?qa&notips');
+  await page.evaluate(() => { const o = (window as any).__orbito; o.open(4); o.schedule(o.levels[4].solution); });
   await page.getByTestId('btn-hint').click();
   await expect(page.getByTestId('toast')).toHaveText('اقطع الحبل المضيء عند الوميض');
   await page.getByTestId('btn-start').click();
@@ -248,8 +265,69 @@ test('the free hint highlights without changing the result', async ({ page }) =>
 
 test('a progress write from another tab is not overwritten when this tab closes', async ({ page }) => {
   await freshStart(page);
-  await page.evaluate(() => localStorage.setItem('orbito.save.v1', JSON.stringify({ version: 1, highestUnlocked: 3, best: { O01: { stars: 3, tick: 108 }, O02: { stars: 3, tick: 127 } }, settings: { locale: 'ar', sound: true, haptics: true } })));
+  await page.evaluate(() => localStorage.setItem('orbito.save.v2', JSON.stringify({ version: 2, highestUnlocked: 3, best: { O01: { stars: 3, tick: 108 }, O02: { stars: 3, tick: 127 } }, tips: [], settings: { locale: 'ar', sound: true, haptics: true, motion: true } })));
   await page.reload();
   await page.getByTestId('btn-levels').click();
   await expect(page.getByTestId('level-3')).not.toHaveClass(/locked/);
+});
+
+test('a v1 save (10-level prototype) is migrated: records, settings and reachable levels kept', async ({ page }) => {
+  await freshStart(page);
+  await page.evaluate(() => {
+    localStorage.clear();
+    localStorage.setItem('orbito.save.v1', JSON.stringify({ version: 1, highestUnlocked: 4, best: { O01: { stars: 3, tick: 108 }, O02: { stars: 2, tick: 127 }, O03: { stars: 3, tick: 120 } }, settings: { locale: 'en', sound: true, haptics: true } }));
+  });
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
+  await page.getByTestId('btn-levels').click();
+  for (const n of [1, 2, 3, 4, 10, 11]) await expect(page.getByTestId(`level-${n}`)).not.toHaveClass(/locked/);
+  await expect(page.getByTestId('level-12')).toHaveClass(/locked/);
+  const v2 = await page.evaluate(() => JSON.parse(localStorage.getItem('orbito.save.v2')!));
+  expect(v2.version).toBe(2);
+  expect(v2.best.O03).toEqual({ stars: 3, tick: 120 });
+});
+
+test('challenge levels are marked in the level list and in the game', async ({ page }) => {
+  await freshStart(page);
+  await page.evaluate(() => localStorage.setItem('orbito.save.v2', JSON.stringify({ version: 2, highestUnlocked: 6, best: {}, tips: ['cut', 'stars', 'fan', 'bounce', 'swing'], settings: { locale: 'ar', sound: false, haptics: false, motion: true } })));
+  await page.reload();
+  await page.getByTestId('btn-levels').click();
+  await expect(page.getByTestId('level-5')).toHaveClass(/boss/);
+  await expect(page.getByTestId('level-4')).not.toHaveClass(/boss/);
+  await expect(page.locator('.level-btn.boss')).toHaveCount(20);
+  await page.getByTestId('level-5').click();
+  await expect(page.getByTestId('boss-tag')).toBeVisible();
+  await expect(page.getByTestId('tip')).toHaveAttribute('data-tip', 'challenge');
+  await dismissTip(page);
+  await assertLayout(page);
+});
+
+test('a real tap on a switch fan button toggles it', async ({ page }, info) => {
+  const done = trackErrors(page);
+  const i = LEVELS.findIndex((l) => l.data.fans.some((f) => (f[6] ?? 0) > 0));
+  const fi = LEVELS[i].data.fans.findIndex((f) => (f[6] ?? 0) > 0);
+  await page.goto('/?qa&notips');
+  await page.evaluate((i) => (window as any).__orbito.open(i), i);
+  await page.getByTestId('btn-start').click();
+  await page.evaluate(() => (window as any).__orbito.app.game.driver.pause());
+  const before = await page.evaluate(() => (window as any).__orbito.state().fanOn);
+  await page.evaluate(() => (window as any).__orbito.app.game.driver.resume());
+  const f = LEVELS[i].data.fans[fi];
+  const [x1, y1, x2, y2, ax, ay] = f;
+  const bx = Math.max(16, Math.min(344, ax > 0 ? x1 + 14 : ax < 0 ? x2 - 14 : (x1 + x2) / 2));
+  const by = Math.max(16, Math.min(524, ay > 0 ? y1 + 14 : ay < 0 ? y2 - 14 : (y1 + y2) / 2));
+  const p = await worldToPage(page, bx, by);
+  if (info.project.use.hasTouch) await page.touchscreen.tap(p.x, p.y);
+  else await page.mouse.click(p.x, p.y);
+  await page.waitForFunction(([fi, was]) => (window as any).__orbito.state().fanOn[fi] !== was, [fi, before[fi]] as const);
+  done();
+});
+
+test('motion setting turns the animations off', async ({ page }) => {
+  await freshStart(page);
+  await page.getByTestId('btn-settings').click();
+  await page.getByTestId('motion-toggle').click();
+  await expect(page.locator('html')).toHaveClass(/still/);
+  await page.reload();
+  await expect(page.locator('html')).toHaveClass(/still/);
 });

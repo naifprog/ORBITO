@@ -1,0 +1,122 @@
+  1 O01      score  1.00 target  1.00 win@108 r=20 t3=Infinity tw=Infinity rope
+  2 O02      score  1.00 target  1.20 win@127 r=20 t3=Infinity tw=Infinity rope
+  3 O06      score  1.40 target  1.40 win@117 r=20 t3=Infinity tw=Infinity fan,rope
+  4 O05      score  1.80 target  1.60 win@141 r=20 t3=Infinity tw=Infinity bounce,fan,rope
+  5 O04 BOSS score  4.70 target  4.29 win@109 r=20 t3=17 tw=17 rope,swing NAIVE
+   group 1: mean 1.98
+  6 O09      score  1.40 target  1.50 win@116 r=20 t3=Infinity tw=Infinity portal,rope
+  7 O07      score  1.80 target  1.70 win@119 r=20 t3=Infinity tw=Infinity fan,hazard,rope
+  8 L008      score  1.40 target  1.90 win@97 r=20 t3=Infinity tw=Infinity fan,rope
+  9 L009      score  4.26 target  2.10 win@309 r=30 t3=46 tw=46 bubble,fan,rope NAIVE  [re-centred]
+ 10 O03 BOSS score  6.88 target  4.94 win@120 r=20 t3=15 tw=15 multi-rope,rope,swing ORDER NAIVE
+   group 2: mean 3.15
+ 11 L011      score  2.71 target  2.30 win@118 r=28 t3=51 tw=94 hazard,rope,swing  [generated (authored 4.02 off-curve)]  [re-centred]
+ 12 L012      score  2.26 target  2.50 win@84 r=28 t3=70 tw=91 fan,rope,swing  [generated (L012: no candidate passed (star layout×245, window too tight)]  [re-centred]
+ 13 L013      score  2.68 target  2.70 win@142 r=24 t3=52 tw=52 fan,rope,swing  [generated (authored 1.80 off-curve)]  [re-centred]
+ 14 L014      score  2.99 target  2.90 win@65 r=16 t3=42 tw=42 portal,rope,swing  [generated (L014: no candidate passed (window too tight×56, star layout×)]  [re-centred]
+ 15 O08 BOSS score  6.08 target  5.98 win@184 r=20 t3=13 tw=13 bubble,fan,rope NAIVE
+   group 3: mean 3.34
+ 16 L016      score  3.20 target  3.20 win@285 r=28 t3=132 tw=132 bubble,fan,rope NAIVE  [generated (authored 4.33 off-curve)]  [re-centred]
+ 17 L017      score  3.58 target  3.40 win@92 r=28 t3=28 tw=30 hazard,rope,swing  [generated (L017: no candidate passed (star layout×144, window too tight)]  [re-centred]
+ 18 L018      score  3.88 target  3.60 win@111 r=18 t3=30 tw=30 fan,portal,rope,swing  [generated (authored 1.80 off-curve)]  [re-centred]
+ 19 L019      score  4.18 target  3.80 win@105 r=26 t3=64 tw=64 bounce,multi-rope,rope,swing NAIVE  [generated (authored 6.66 off-curve)]  [re-centred]
+ 20 O10 BOSS score  7.88 target  7.15 win@162 r=20 t3=13 tw=19 bounce,fan,multi-rope,rope,swing ORDER NAIVE
+   group 4: mean 4.54
+ 21 L021      score  2.16 target  4.00 win@132 r=28 t3=86 tw=95 rope,switch  [re-centred]
+ 22 L022      score  4.23 target  4.20 win@95 r=24 t3=27 tw=28 rope,swing,switch  [generated (authored 3.20 off-curve)]  [re-centred]
+ 23 L023      score  4.88 target  4.40 win@108 r=20 t3=32 tw=32 rope,switch NAIVE DECOY1  [re-centred]
+ 24 L024      score  4.66 target  4.60 win@85 r=16 t3=24 tw=25 rope,swing,switch  [generated (L024: no candidate passed (window too tight×56, star layout×)]  [re-centred]
+ 25 L025 BOSS score  7.08 target  8.19 win@170 r=28 t3=31 tw=43 bubble,rope,switch NAIVE  [re-centred]
+   group 5: mean 4.60
+ 26 L026      score  4.80 target  4.70 win@170 r=30 t3=24 tw=24 rope,switch NAIVE
+ 27 L027      score  4.88 target  4.90 win@398 r=16 t3=60 tw=60 bubble,fan,rope,switch NAIVE  [generated (authored 2.40 off-curve)]
+ 28 L028      score  5.14 target  5.10 win@120 r=20 t3=19 tw=36 bounce,rope,swing,switch  [generated (authored 7.46 off-curve)]
+ 29 L029      score  5.39 target  5.30 win@118 r=18 t3=21 tw=25 fan,rope,switch NAIVE  [generated (L029: no candidate passed (star layout×81, window too tight×)]
+ 30 L030 BOSS score 10.34 target  9.10 win@558 r=26 t3=35 tw=76 bounce,bubble,fan,rope,swing,switch NAIVE  [generated (authored 8.24 off-curve)]
+   group 6: mean 6.11
+ 31 L031      score  1.80 target  5.40 win@87 r=18 t3=Infinity tw=Infinity crystal,fan,rope
+ 32 L032      score  5.59 target  5.60 win@120 r=22 t3=21 tw=24 bounce,crystal,fan,rope,swing NAIVE
+ 33 L033      score  6.92 target  5.80 win@461 r=18 t3=33 tw=34 bubble,crystal,fan,rope,swing NAIVE  [generated (authored 4.60 off-curve)]
+ 34 L034      score  6.20 target  6.00 win@263 r=30 t3=30 tw=31 bubble,crystal,fan,rope,swing NAIVE  [generated (authored 1.80 off-curve)]
+ 35 L035 BOSS score 10.92 target 10.01 win@318 r=22 t3=16 tw=24 bubble,crystal,fan,multi-rope,rope,swing,switch ORDER NAIVE  [generated (authored 8.58 off-curve)]
+   group 7: mean 6.29
+ 36 L036      score  6.06 target  6.10 win@395 r=24 t3=28 tw=30 bubble,crystal,fan,rope,swing NAIVE  [generated (authored 2.20 off-curve)]
+ 37 L037      score  6.10 target  6.30 win@176 r=20 t3=17 tw=33 bubble,crystal,fan,rope NAIVE
+ 38 L038      score  6.63 target  6.50 win@377 r=26 t3=28 tw=32 bubble,crystal,fan,rope,swing NAIVE  [generated (L038: no candidate passed (star layout×162, window too tight)]
+ 39 L039      score  6.68 target  6.70 win@332 r=20 t3=35 tw=35 bubble,crystal,hazard,rope,swing NAIVE  [generated (authored 5.50 off-curve)]
+ 40 L040 BOSS score 10.85 target 10.92 win@345 r=22 t3=16 tw=29 bubble,crystal,fan,multi-rope,rope,swing,triple-rope NAIVE
+   group 8: mean 7.26
+ 41 L041      score  3.33 target  6.80 win@163 r=22 t3=44 tw=44 mine,rope NAIVE  [re-centred]
+ 42 L042      score  7.29 target  7.00 win@246 r=24 t3=31 tw=31 bubble,mine,rope,switch NAIVE  [generated (L042: no candidate passed (window too tight×28, star layout×)]  [re-centred]
+ 43 L043      score  6.82 target  7.20 win@202 r=26 t3=18 tw=21 bubble,fan,mine,rope NAIVE  [generated (L043: no safe mine at tick 192)]  [re-centred]
+ 44 L044      score  7.46 target  7.40 win@393 r=26 t3=30 tw=35 bubble,crystal,fan,mine,rope,swing NAIVE  [generated (authored 4.99 off-curve)]  [re-centred]
+ 45 L045 BOSS score 12.85 target 11.83 win@533 r=28 t3=19 tw=20 bubble,crystal,fan,mine,multi-rope,rope,swing ORDER NAIVE  [generated (L045: no candidate passed (window too tight×28, star layout×)]  [re-centred]
+   group 9: mean 7.55
+ 46 L046      score  7.55 target  7.50 win@187 r=20 t3=28 tw=41 bubble,fan,mine,portal,rope,swing NAIVE  [generated (authored 3.90 off-curve)]
+ 47 L047      score  7.47 target  7.70 win@272 r=30 t3=21 tw=21 bubble,fan,mine,rope NAIVE  [generated (L047: no candidate passed (window too tight×28, star layout×)]
+ 48 L048      score  8.16 target  7.90 win@245 r=24 t3=17 tw=23 bubble,fan,mine,rope NAIVE  [generated (L048: no candidate passed (window too tight×28, star layout×)]
+ 49 L049      score  8.11 target  8.10 win@331 r=20 t3=23 tw=28 bubble,mine,rope,swing NAIVE  [generated (authored 5.00 off-curve)]
+ 50 L050 BOSS score 10.51 target 12.74 win@289 r=20 t3=22 tw=22 bubble,fan,mine,rope NAIVE  [generated (L050: no candidate passed (window too tight×28, star layout×)]
+   group 10: mean 8.36
+ 51 L051      score  7.98 target  8.20 win@144 r=22 t3=16 tw=21 fan,hazard,multi-rope,portal,rope,swing ORDER NAIVE  [generated]  [re-centred]
+ 52 L052      score  8.67 target  8.40 win@236 r=24 t3=29 tw=75 bubble,fan,hazard,multi-rope,portal,rope,swing NAIVE  [generated]  [re-centred]
+ 53 L053      score  8.61 target  8.60 win@255 r=24 t3=35 tw=35 bubble,hazard,multi-rope,portal,rope,swing ORDER NAIVE  [generated]  [re-centred]
+ 54 L054      score  9.11 target  8.80 win@269 r=20 t3=36 tw=36 bubble,fan,hazard,multi-rope,portal,rope,swing ORDER NAIVE  [generated]  [re-centred]
+ 55 L055 BOSS score 11.53 target 13.65 win@319 r=28 t3=13 tw=20 bubble,fan,hazard,multi-rope,portal,rope,swing ORDER NAIVE  [generated]  [re-centred]
+   group 11: mean 9.18
+ 56 L056      score  8.94 target  8.90 win@314 r=26 t3=16 tw=43 bubble,hazard,multi-rope,portal,rope,swing ORDER NAIVE  [generated]  [re-centred]
+ 57 L057      score  9.02 target  9.10 win@305 r=18 t3=20 tw=22 bubble,fan,multi-rope,portal,rope,swing ORDER NAIVE  [generated]  [re-centred]
+ 58 L058      score  9.00 target  9.30 win@224 r=16 t3=20 tw=22 bubble,multi-rope,portal,rope,swing ORDER NAIVE  [generated]  [re-centred]
+ 59 L059      score  9.24 target  9.50 win@240 r=24 t3=25 tw=25 bubble,hazard,multi-rope,portal,rope,swing ORDER NAIVE  [generated]  [re-centred]
+ 60 L060 BOSS score 14.18 target 14.56 win@296 r=20 t3=13 tw=20 bubble,fan,hazard,multi-rope,portal,rope,swing ORDER NAIVE  [generated]  [re-centred]
+   group 12: mean 10.08
+ 61 L061      score  9.34 target  9.60 win@108 r=26 t3=16 tw=22 fan,mine,multi-rope,rope,swing,switch ORDER NAIVE  [generated]  [re-centred]
+ 62 L062      score  9.79 target  9.80 win@523 r=30 t3=21 tw=23 bubble,fan,hazard,multi-rope,rope,swing,switch ORDER NAIVE  [generated]  [re-centred]
+ 63 L063      score  9.54 target 10.00 win@498 r=16 t3=19 tw=23 bubble,hazard,multi-rope,rope,swing,switch,triple-rope NAIVE  [generated]  [re-centred]
+ 64 L064      score 10.44 target 10.20 win@161 r=30 t3=22 tw=27 bounce,fan,mine,multi-rope,rope,swing,switch ORDER NAIVE  [generated]  [re-centred]
+ 65 L065 BOSS score 13.65 target 15.47 win@384 r=16 t3=28 tw=28 bounce,bubble,hazard,mine,multi-rope,rope,swing,switch ORDER NAIVE  [generated]  [re-centred]
+   group 13: mean 10.55
+ 66 L066      score 10.31 target 10.30 win@154 r=26 t3=18 tw=20 fan,hazard,mine,multi-rope,rope,swing,switch ORDER NAIVE  [generated]  [re-centred]
+ 67 L067      score 10.39 target 10.50 win@410 r=20 t3=37 tw=47 bounce,bubble,fan,multi-rope,rope,swing,switch,triple-rope NAIVE  [generated]  [re-centred]
+ 68 L068      score  9.21 target 10.70 win@226 r=16 t3=23 tw=23 bounce,bubble,hazard,multi-rope,rope,swing,switch ORDER NAIVE  [generated]  [re-centred]
+ 69 L069      score 10.33 target 10.90 win@231 r=20 t3=25 tw=25 bounce,fan,hazard,mine,multi-rope,rope,swing,switch,triple-rope NAIVE  [generated]  [re-centred]
+ 70 L070 BOSS score 15.06 target 16.38 win@428 r=22 t3=18 tw=59 bubble,fan,hazard,mine,multi-rope,rope,swing,switch,triple-rope NAIVE  [generated]  [re-centred]
+   group 14: mean 11.06
+ 71 L071      score 11.46 target 11.00 win@341 r=22 t3=20 tw=44 bubble,fan,hazard,multi-rope,portal,rope,swing ORDER NAIVE  [generated]  [re-centred]
+ 72 L072      score 11.20 target 11.20 win@481 r=24 t3=15 tw=51 bubble,crystal,multi-rope,rope,swing ORDER NAIVE  [generated]  [re-centred]
+ 73 L073      score 11.51 target 11.40 win@345 r=30 t3=30 tw=31 bubble,crystal,fan,hazard,multi-rope,portal,rope,swing ORDER NAIVE  [generated]  [re-centred]
+ 74 L074      score 11.66 target 11.60 win@398 r=28 t3=13 tw=22 bubble,crystal,hazard,multi-rope,rope,swing ORDER NAIVE  [generated]  [re-centred]
+ 75 L075 BOSS score 17.77 target 17.29 win@299 r=26 t3=18 tw=21 bubble,fan,mine,multi-rope,portal,rope,swing,triple-rope NAIVE  [generated]  [re-centred]
+   group 15: mean 12.72
+ 76 L076      score 11.47 target 11.70 win@254 r=18 t3=18 tw=18 bubble,hazard,multi-rope,portal,rope,swing ORDER NAIVE  [generated]  [re-centred]
+ 77 L077      score 12.16 target 11.90 win@262 r=16 t3=21 tw=21 bubble,hazard,mine,multi-rope,portal,rope,swing ORDER NAIVE  [generated]  [re-centred]
+ 78 L078      score 11.92 target 12.10 win@240 r=18 t3=17 tw=19 bubble,hazard,mine,multi-rope,portal,rope,swing ORDER NAIVE  [generated]  [re-centred]
+ 79 L079      score 11.80 target 12.30 win@335 r=22 t3=13 tw=19 bubble,mine,multi-rope,rope,swing NAIVE  [generated]  [re-centred]
+ 80 L080 BOSS score 17.41 target 18.20 win@567 r=28 t3=13 tw=28 bubble,crystal,fan,multi-rope,portal,rope,swing,switch,triple-rope NAIVE  [generated]  [re-centred]
+   group 16: mean 12.95
+ 81 L081      score 12.67 target 12.40 win@372 r=22 t3=15 tw=17 bounce,bubble,fan,hazard,mine,multi-rope,portal,rope,swing NAIVE  [generated]  [re-centred]
+ 82 L082      score 13.48 target 12.60 win@143 r=28 t3=16 tw=16 crystal,mine,multi-rope,rope,swing,switch ORDER NAIVE  [generated]  [re-centred]
+ 83 L083      score 12.85 target 12.80 win@307 r=26 t3=25 tw=30 bubble,hazard,mine,multi-rope,portal,rope,swing,switch ORDER NAIVE  [generated]  [re-centred]
+ 84 L084      score 13.32 target 13.00 win@381 r=30 t3=23 tw=23 bubble,crystal,fan,hazard,mine,multi-rope,portal,rope,swing,triple-rope NAIVE  [generated]  [re-centred]
+ 85 L085 BOSS score 17.42 target 19.11 win@434 r=28 t3=19 tw=23 bubble,crystal,hazard,mine,multi-rope,portal,rope,swing,switch ORDER NAIVE  [generated]  [re-centred]
+   group 17: mean 13.95
+ 86 L086      score 12.36 target 13.10 win@235 r=22 t3=18 tw=18 hazard,mine,multi-rope,portal,rope,swing,switch,triple-rope NAIVE  [generated]  [re-centred]
+ 87 L087      score 12.67 target 13.30 win@393 r=16 t3=18 tw=18 bubble,fan,hazard,mine,multi-rope,portal,rope,swing,switch,triple-rope NAIVE  [generated]  [re-centred]
+ 88 L088      score 13.03 target 13.50 win@292 r=20 t3=20 tw=20 bubble,fan,mine,multi-rope,portal,rope,swing,triple-rope NAIVE  [generated]  [re-centred]
+ 89 L089      score 13.51 target 13.70 win@266 r=28 t3=12 tw=16 bubble,crystal,mine,multi-rope,portal,rope,swing,triple-rope NAIVE  [generated]  [re-centred]
+ 90 L090 BOSS score 18.44 target 20.02 win@456 r=28 t3=19 tw=19 bounce,bubble,fan,hazard,mine,multi-rope,portal,rope,swing,triple-rope NAIVE  [generated]  [re-centred]
+   group 18: mean 14.00
+ 91 L091      score 12.14 target 13.80 win@392 r=30 t3=16 tw=28 bubble,fan,mine,multi-rope,portal,rope,swing,switch,triple-rope NAIVE  [generated]  [re-centred]
+ 92 L092      score 13.49 target 14.00 win@362 r=20 t3=23 tw=49 bounce,bubble,fan,multi-rope,portal,rope,swing,switch ORDER NAIVE  [generated]  [re-centred]
+ 93 L093      score 13.15 target 14.20 win@273 r=24 t3=17 tw=21 bubble,crystal,fan,hazard,mine,multi-rope,rope,swing,switch ORDER NAIVE  [generated]  [re-centred]
+ 94 L094      score 13.59 target 14.40 win@299 r=24 t3=19 tw=19 bubble,crystal,fan,mine,multi-rope,portal,rope,swing,triple-rope NAIVE  [generated]  [re-centred]
+ 95 L095 BOSS score 19.53 target 20.93 win@379 r=18 t3=16 tw=17 bubble,fan,hazard,mine,multi-rope,portal,rope,swing,switch,triple-rope NAIVE  [generated]  [re-centred]
+   group 19: mean 14.38
+ 96 L096      score 14.21 target 14.50 win@311 r=26 t3=13 tw=17 bubble,crystal,fan,hazard,mine,multi-rope,portal,rope,swing,triple-rope NAIVE  [generated]  [re-centred]
+ 97 L097      score 13.87 target 14.70 win@311 r=26 t3=14 tw=21 bounce,bubble,hazard,mine,multi-rope,portal,rope,swing,switch ORDER NAIVE  [generated]  [re-centred]
+ 98 L098      score 14.63 target 14.90 win@328 r=24 t3=12 tw=26 bubble,crystal,fan,multi-rope,rope,swing ORDER NAIVE  [generated]  [re-centred]
+ 99 L099      score 15.29 target 15.10 win@279 r=26 t3=14 tw=36 bounce,bubble,fan,hazard,multi-rope,portal,rope,swing,switch ORDER NAIVE  [generated]  [re-centred]
+100 L100 BOSS score 19.39 target 21.84 win@307 r=24 t3=15 tw=19 bubble,crystal,mine,multi-rope,portal,rope,swing,switch,triple-rope NAIVE  [generated]  [re-centred]
+   group 20: mean 15.48
+
+wrote src/levels/catalog.ts (100 levels)

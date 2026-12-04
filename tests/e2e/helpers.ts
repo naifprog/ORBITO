@@ -56,6 +56,10 @@ export async function freshStart(page: Page, query = ''): Promise<void> {
 
 /** No horizontal/vertical scrolling of the document, and no clipped text in buttons/HUD. */
 export async function assertLayout(page: Page): Promise<void> {
+  // measure the settled layout: let entrance animations (dialog pop-in, etc.) finish first
+  await page.evaluate(() => Promise.all(document.getAnimations()
+    .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+    .map((a) => a.finished.catch(() => undefined))));
   const r = await page.evaluate(() => {
     const de = document.documentElement;
     const clipped: string[] = [];
@@ -71,7 +75,9 @@ export async function assertLayout(page: Page): Promise<void> {
     });
     const unlabeled: string[] = [];
     document.querySelectorAll<HTMLElement>('button').forEach((el) => {
-      if (!(el.getAttribute('aria-label') || el.textContent?.trim())) unlabeled.push(el.outerHTML.slice(0, 60));
+      const by = el.getAttribute('aria-labelledby');
+      const named = by && by.split(/\s+/).some((id) => document.getElementById(id)?.textContent?.trim());
+      if (!(el.getAttribute('aria-label') || el.textContent?.trim() || named)) unlabeled.push(el.outerHTML.slice(0, 60));
     });
     return { sw: de.scrollWidth, cw: de.clientWidth, sh: de.scrollHeight, ch: de.clientHeight, clipped, small, unlabeled };
   });
@@ -80,4 +86,11 @@ export async function assertLayout(page: Page): Promise<void> {
   expect(r.clipped, 'clipped text').toEqual([]);
   expect(r.small, 'touch targets >= 44px').toEqual([]);
   expect(r.unlabeled, 'every button has a label').toEqual([]);
+}
+
+/** Close the one-time mechanic tip if it is open. */
+export async function dismissTip(page: Page): Promise<void> {
+  const tip = page.getByTestId('tip');
+  if (await tip.isVisible().catch(() => false)) await page.getByTestId('tip-ok').click();
+  await expect(tip).toHaveCount(0);
 }

@@ -1,5 +1,5 @@
-import type { Locale } from '../storage/save';
-import { STRINGS, type StringKey } from './strings';
+import type { Locale } from '../storage/save.ts';
+import { STRINGS, type StringKey } from './strings.ts';
 
 let current: Locale = 'ar';
 

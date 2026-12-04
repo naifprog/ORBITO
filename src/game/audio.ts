@@ -2,7 +2,7 @@
  * Original sound effects synthesised at runtime with the Web Audio API (no audio files,
  * no network, no background music). Created lazily on the first user gesture.
  */
-export type Sfx = 'cut' | 'star' | 'bounce' | 'bubble' | 'pop' | 'portal' | 'win' | 'fail' | 'tap';
+export type Sfx = 'cut' | 'star' | 'bounce' | 'bubble' | 'pop' | 'portal' | 'win' | 'fail' | 'tap' | 'shatter' | 'switchOn' | 'switchOff' | 'unlock';
 
 export class Audio {
   enabled = true;
@@ -72,6 +72,10 @@ export class Audio {
       case 'win': [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.25, 'triangle', 0.14, i * 0.09)); break;
       case 'fail': this.tone(300, 0.35, 'triangle', 0.14, 0, 120); break;
       case 'tap': this.tone(660, 0.05, 'sine', 0.06); break;
+      case 'shatter': this.noise(0.22, 0.45, 5200); this.tone(2093, 0.12, 'triangle', 0.06); this.tone(2637, 0.1, 'triangle', 0.05, 0.04); break;
+      case 'switchOn': this.tone(520, 0.07, 'square', 0.05); this.tone(780, 0.09, 'sine', 0.08, 0.05); break;
+      case 'switchOff': this.tone(620, 0.07, 'square', 0.05); this.tone(390, 0.09, 'sine', 0.08, 0.05); break;
+      case 'unlock': [784, 988, 1318].forEach((f, i) => this.tone(f, 0.16, 'sine', 0.1, 0.35 + i * 0.07)); break;
     }
   }
 }

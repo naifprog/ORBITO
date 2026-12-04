@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { Simulation, replay, DT, GRAVITY, TIMEOUT_TICKS, BUBBLE_SPEED } from '../../src/core/sim';
-import type { LevelData } from '../../src/core/types';
-import { LEVELS } from '../../src/levels/levels';
+import { Simulation, replay, DT, GRAVITY, TIMEOUT_TICKS, BUBBLE_SPEED } from '../../src/core/sim.ts';
+import type { LevelData } from '../../src/core/types.ts';
+import { LEVELS } from '../../src/levels/levels.ts';
 
 const base = (over: Partial<LevelData>): LevelData => ({
   start: [180, 100], ropes: [], fans: [], platforms: [], bubbles: [], portals: [], hazards: [],

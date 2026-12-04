@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SaveStore, sanitize, defaultSave, SAVE_KEY, QA_SAVE_KEY, type KV } from '../../src/storage/save';
+import { SaveStore, sanitize, migrateV1, defaultSave, SAVE_KEY, QA_SAVE_KEY, LEGACY_SAVE_KEY, type KV } from '../../src/storage/save.ts';
 
 class Mem implements KV {
   m = new Map<string, string>();
@@ -8,91 +8,133 @@ class Mem implements KV {
   removeItem(k: string) { this.m.delete(k); }
 }
 
-describe('save', () => {
-  it('defaults match the GDD schema', () => {
-    expect(defaultSave()).toEqual({ version: 1, highestUnlocked: 1, best: {}, settings: { locale: 'ar', sound: true, haptics: true } });
+// A small campaign order for the tests (the real one is src/levels/campaign.ts).
+const IDS = ['O01', 'O02', 'O06', 'O05', 'O04', 'O09', 'O07', 'L008', 'L009', 'O03', 'L011', 'L012'];
+
+describe('save v2', () => {
+  it('defaults', () => {
+    expect(defaultSave()).toEqual({ version: 2, highestUnlocked: 1, best: {}, tips: [], settings: { locale: 'ar', sound: true, haptics: true, motion: true } });
   });
 
   it('round-trips through storage (survives reopen)', () => {
     const kv = new Mem();
-    const a = new SaveStore(kv);
+    const a = new SaveStore(kv, IDS);
     a.recordWin(0, 'O01', 3, 108);
     a.updateSettings({ locale: 'en', sound: false });
-    const b = new SaveStore(kv);
+    a.markTip('cut');
+    const b = new SaveStore(kv, IDS);
     expect(b.data.highestUnlocked).toBe(2);
     expect(b.data.best.O01).toEqual({ stars: 3, tick: 108 });
-    expect(b.data.settings).toEqual({ locale: 'en', sound: false, haptics: true });
+    expect(b.data.settings).toEqual({ locale: 'en', sound: false, haptics: true, motion: true });
+    expect(b.data.tips).toEqual(['cut']);
+    expect(kv.getItem(SAVE_KEY)).not.toBeNull();
   });
 
   it('repairs corrupt data to safe defaults', () => {
     const kv = new Mem();
     kv.setItem(SAVE_KEY, '{not json');
-    expect(new SaveStore(kv).data).toEqual(defaultSave());
-    expect(sanitize({ version: 2 })).toEqual(defaultSave());
-    expect(sanitize(null)).toEqual(defaultSave());
-    const fixed = sanitize({ version: 1, highestUnlocked: 99, best: { O01: { stars: 9, tick: 1 }, X: { stars: 1, tick: 1 }, O02: { stars: 2, tick: 50 } }, settings: { locale: 'fr', sound: 'yes', haptics: false } });
-    expect(fixed.highestUnlocked).toBe(10);
+    expect(new SaveStore(kv, IDS).data).toEqual(defaultSave());
+    expect(sanitize({ version: 3 }, IDS)).toEqual(defaultSave());
+    expect(sanitize(null, IDS)).toEqual(defaultSave());
+    const fixed = sanitize({ version: 2, highestUnlocked: 999, best: { O01: { stars: 9, tick: 1 }, X: { stars: 1, tick: 1 }, O02: { stars: 2, tick: 50 } }, tips: ['cut', 7, 'BAD TIP', 'cut'], settings: { locale: 'fr', sound: 'yes', haptics: false, motion: 0 } }, IDS);
+    expect(fixed.highestUnlocked).toBe(IDS.length);
     expect(fixed.best).toEqual({ O02: { stars: 2, tick: 50 } });
-    expect(fixed.settings).toEqual({ locale: 'ar', sound: true, haptics: false });
-    expect(sanitize({ version: 1, highestUnlocked: -3 }).highestUnlocked).toBe(1);
-    expect(sanitize({ version: 1, highestUnlocked: 2.5 }).highestUnlocked).toBe(1);
+    expect(fixed.tips).toEqual(['cut']);
+    expect(fixed.settings).toEqual({ locale: 'ar', sound: true, haptics: false, motion: true });
+    expect(sanitize({ version: 2, highestUnlocked: -3 }, IDS).highestUnlocked).toBe(1);
+    expect(sanitize({ version: 2, highestUnlocked: 2.5 }, IDS).highestUnlocked).toBe(1);
   });
 
-  it('a cleared level always implies the next one is unlocked', () => {
-    expect(sanitize({ version: 1, highestUnlocked: 1, best: { O04: { stars: 1, tick: 100 } } }).highestUnlocked).toBe(5);
+  it('a cleared level always implies the next one (in campaign order) is unlocked', () => {
+    expect(sanitize({ version: 2, highestUnlocked: 1, best: { O04: { stars: 1, tick: 100 } } }, IDS).highestUnlocked).toBe(6);
   });
 
   it('never lowers progress and gives no duplicate rewards on replay', () => {
-    const s = new SaveStore(new Mem());
+    const s = new SaveStore(new Mem(), IDS);
     expect(s.recordWin(0, 'O01', 2, 120)).toEqual({ newBest: true, unlocked: 2 });
     expect(s.recordWin(0, 'O01', 2, 120)).toEqual({ newBest: false, unlocked: null });
     expect(s.recordWin(0, 'O01', 1, 90)).toEqual({ newBest: false, unlocked: null });
     expect(s.data.best.O01).toEqual({ stars: 2, tick: 120 });
     expect(s.recordWin(0, 'O01', 3, 130)).toEqual({ newBest: true, unlocked: null });
-    s.recordWin(4, 'O05', 3, 141);
+    s.recordWin(4, 'O04', 3, 141);
     expect(s.data.highestUnlocked).toBe(6);
     s.recordWin(1, 'O02', 3, 127);
     expect(s.data.highestUnlocked).toBe(6);
+    expect(s.totalStars()).toBe(9);
   });
 
-  it('level 10 does not unlock beyond 10 (and never reports unlocking itself)', () => {
-    const s = new SaveStore(new Mem());
-    s.data.highestUnlocked = 10;
-    expect(s.recordWin(9, 'O10', 3, 162).unlocked).toBeNull();
-    expect(s.data.highestUnlocked).toBe(10);
-    const qa = new SaveStore(new Mem());
-    expect(qa.recordWin(9, 'O10', 3, 162).unlocked).toBeNull();
+  it('the last level does not unlock beyond the campaign', () => {
+    const s = new SaveStore(new Mem(), IDS);
+    s.data.highestUnlocked = IDS.length;
+    expect(s.recordWin(IDS.length - 1, 'L012', 3, 162).unlocked).toBeNull();
+    expect(s.data.highestUnlocked).toBe(IDS.length);
   });
 
-  it('locked levels report locked', () => {
-    const s = new SaveStore(new Mem());
+  it('locked levels report locked; levels unlock strictly in order', () => {
+    const s = new SaveStore(new Mem(), IDS);
     expect(s.isUnlocked(1)).toBe(true);
     expect(s.isUnlocked(2)).toBe(false);
     expect(s.isUnlocked(0)).toBe(false);
-    expect(s.isUnlocked(11)).toBe(false);
+    for (let i = 0; i < IDS.length - 1; i++) {
+      expect(s.isUnlocked(i + 2)).toBe(false);
+      s.recordWin(i, IDS[i], 1, 100);
+      expect(s.isUnlocked(i + 2)).toBe(true);
+    }
   });
 
-  it('reset keeps settings and clears progress', () => {
-    const s = new SaveStore(new Mem());
+  it('reset keeps settings and clears progress and tips', () => {
+    const s = new SaveStore(new Mem(), IDS);
     s.updateSettings({ locale: 'en' });
     s.recordWin(0, 'O01', 3, 108);
+    s.markTip('cut');
     s.resetProgress();
     expect(s.data.highestUnlocked).toBe(1);
     expect(s.data.best).toEqual({});
+    expect(s.data.tips).toEqual([]);
     expect(s.data.settings.locale).toBe('en');
   });
 
   it('QA save is separate from the player save', () => {
     const kv = new Mem();
-    const qa = new SaveStore(kv, QA_SAVE_KEY);
+    const qa = new SaveStore(kv, IDS, QA_SAVE_KEY, null);
     qa.recordWin(0, 'O01', 3, 108);
-    expect(new SaveStore(kv).data.highestUnlocked).toBe(1);
+    expect(new SaveStore(kv, IDS).data.highestUnlocked).toBe(1);
     expect(kv.getItem(SAVE_KEY)).toBeNull();
   });
 
   it('works without storage (private mode)', () => {
-    const s = new SaveStore(null);
+    const s = new SaveStore(null, IDS);
     expect(s.recordWin(0, 'O01', 3, 108).unlocked).toBe(2);
     expect(s.persist()).toBe(false);
+  });
+});
+
+describe('migration from v1 (10 levels, original order)', () => {
+  it('keeps records and settings, never reduces reachable levels, leaves the v1 key intact', () => {
+    const kv = new Mem();
+    const v1 = { version: 1, highestUnlocked: 4, best: { O01: { stars: 3, tick: 108 }, O02: { stars: 2, tick: 127 }, O03: { stars: 3, tick: 120 } }, settings: { locale: 'en', sound: false, haptics: true } };
+    kv.setItem(LEGACY_SAVE_KEY, JSON.stringify(v1));
+    const s = new SaveStore(kv, IDS);
+    expect(s.migrated).toBe(true);
+    expect(s.data.version).toBe(2);
+    expect(s.data.best).toEqual(v1.best);
+    expect(s.data.settings).toEqual({ locale: 'en', sound: false, haptics: true, motion: true });
+    // O03 is now level 10: clearing it unlocks level 11; 4 levels were reachable before.
+    expect(s.data.highestUnlocked).toBe(11);
+    expect(kv.getItem(LEGACY_SAVE_KEY)).toBe(JSON.stringify(v1));
+    expect(JSON.parse(kv.getItem(SAVE_KEY)!).version).toBe(2);
+    // second load reads v2 and does not migrate again
+    expect(new SaveStore(kv, IDS).migrated).toBe(false);
+  });
+
+  it('ignores corrupt or foreign v1 data', () => {
+    expect(migrateV1({ version: 2 }, IDS)).toBeNull();
+    expect(migrateV1(null, IDS)).toBeNull();
+    const m = migrateV1({ version: 1, highestUnlocked: 50, best: { L011: { stars: 3, tick: 1 }, O05: { stars: 4, tick: 1 } } }, IDS)!;
+    expect(m.best).toEqual({});
+    expect(m.highestUnlocked).toBe(10);
+    const kv = new Mem();
+    kv.setItem(LEGACY_SAVE_KEY, '{oops');
+    expect(new SaveStore(kv, IDS).data).toEqual(defaultSave());
   });
 });

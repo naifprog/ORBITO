@@ -1,9 +1,9 @@
 {
   "name": "orbito",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
-  "description": "Orbito — deterministic rope & mechanism puzzle prototype (v0.1)",
+  "description": "Orbito — deterministic rope & mechanism puzzle game: 100 levels, offline single-file build (v0.2)",
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
@@ -12,7 +12,12 @@
     "preview": "vite preview --port 4173 --strictPort",
     "test:e2e": "playwright test --trace off",
     "replay": "node tools/replay.ts",
-    "windows": "node tools/windows.ts"
+    "windows": "node tools/windows.ts",
+    "levels:build": "node tools/levelgen/build.ts",
+    "brand:export": "node tools/brand-export.ts",
+    "screenshots": "node tools/screenshots.ts",
+    "levels:report": "node tools/levels-report.ts",
+    "perf": "node tools/perf.ts"
   },
   "engines": {
     "node": ">=22.18"
