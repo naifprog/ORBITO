@@ -15,6 +15,9 @@ import { getLocale, setLocale, t } from '../i18n/i18n.ts';
 import { STRINGS, type StringKey } from '../i18n/strings.ts';
 import { h, svg, ICON, starsRow } from './dom.ts';
 
+/** New mechanics that need a new gesture get a short dialog before play. */
+const MODAL_TIPS = new Set(['cut', 'bubble', 'switch']);
+
 /** Touch tolerance for rope cutting, in CSS pixels (converted to world units). */
 const CUT_TOLERANCE_PX = 14;
 /** Extra radius around the orb (CSS px) that counts as tapping the bubble. */
@@ -313,6 +316,7 @@ export class GameSession {
   private toast: HTMLElement;
   private startBar: HTMLElement;
   private howto = '';
+  private pendingTip: { keys: string[]; text: string } | null = null;
   private startBtn: HTMLButtonElement;
   private srActions: HTMLElement;
   private raf = 0;
@@ -386,8 +390,9 @@ export class GameSession {
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.frame);
-    this.maybeShowTip();
-    if (!this.app.qa) this.start();
+    const dialog = this.maybeShowTip();
+    if (!this.app.qa && !dialog) this.start();
+    else if (this.app.qa && this.pendingTip) this.showTipBanner();
   }
 
   destroy(): void {
@@ -397,26 +402,40 @@ export class GameSession {
     clearTimeout(this.toastTimer);
   }
 
-  /** One-time explanation the first time a mechanic (or the first challenge level) appears. */
-  private maybeShowTip(): void {
-    if (this.app.noTips) return;
-    const tips = this.app.store.data.tips;
-    const tip = this.level.intro && !tips.includes(this.level.intro) ? this.level.intro
-      : this.level.boss && !tips.includes('challenge') ? 'challenge' : null;
-    if (!tip) return;
-    const key = `tip.${tip}`;
-    if (!(key in STRINGS.ar)) return;
-    const d = h('div', { class: 'dialog tip', 'data-testid': 'tip', 'data-tip': tip },
-      svg(tip === 'challenge' ? ICON.flare : ICON.hint, 'tip-icon'),
-      h('h2', {}, tip === 'challenge' ? t('levels.challengeLong') : t('tip.title')),
-      h('p', {}, t(key as StringKey)),
-      h('div', { class: 'actions' },
-        h('button', { class: 'primary', 'data-testid': 'tip-ok', onclick: () => {
-          this.app.store.markTip(tip);
-          this.app.closeOverlay();
-          if (this.app.qa) this.startBtn.focus({ preventScroll: true }); else this.start();
-        } }, t('tip.ok'))));
-    this.app.showOverlay(d);
+  /**
+   * One-time explanations. Only mechanics that need a new gesture (cut, pop, the fan's power
+   * button) get a dialog before play; every other new element is explained in a short banner
+   * shown while the level runs, so play is never interrupted level after level.
+   * Returns true when a dialog is open (the level then starts when it is closed).
+   */
+  private maybeShowTip(): boolean {
+    if (this.app.noTips) return false;
+    const seen = this.app.store.data.tips;
+    const fresh = (k: string | null): k is string => !!k && !seen.includes(k) && `tip.${k}` in STRINGS.ar;
+    const intro = fresh(this.level.intro) ? this.level.intro : null;
+    const challenge = this.level.boss && fresh('challenge') ? 'challenge' : null;
+    if (intro && MODAL_TIPS.has(intro)) {
+      const d = h('div', { class: 'dialog tip', 'data-testid': 'tip', 'data-tip': intro },
+        svg(ICON.hint, 'tip-icon'),
+        h('h2', {}, t('tip.title')),
+        h('p', {}, t(`tip.${intro}` as StringKey)),
+        challenge ? h('p', { class: 'tip-challenge' }, t('tip.challenge')) : '',
+        h('div', { class: 'actions' },
+          h('button', { class: 'primary', 'data-testid': 'tip-ok', onclick: () => {
+            this.app.store.markTip(intro);
+            if (challenge) this.app.store.markTip(challenge);
+            this.app.closeOverlay();
+            if (this.app.qa) this.startBtn.focus({ preventScroll: true }); else this.start();
+          } }, t('tip.ok'))));
+      this.app.showOverlay(d);
+      return true;
+    }
+    const banner = [intro, challenge].filter((k): k is string => !!k);
+    if (banner.length) {
+      this.pendingTip = { keys: banner, text: banner.map((k) => t(`tip.${k}` as StringKey)).join(' ') };
+      for (const k of banner) this.app.store.markTip(k);
+    }
+    return false;
   }
 
   // ---------- flow ----------
@@ -427,8 +446,9 @@ export class GameSession {
     this.startBar.hidden = true;
     this.app.sfx('tap');
     this.updateSrActions();
-    // how to play, shown briefly without covering the level (the hint toast takes priority)
-    if (!this.app.qa && !this.hintOn) this.showToast(this.howto, 2600);
+    // a new element's tip, else how to play — briefly, without covering the level
+    if (this.pendingTip) this.showTipBanner();
+    else if (!this.app.qa && !this.hintOn) this.showToast(this.howto, 2600);
   }
 
   pause(): void {
@@ -580,7 +600,16 @@ export class GameSession {
     this.showToast(t(key), 3000);
   }
 
+  private showTipBanner(): void {
+    const tip = this.pendingTip;
+    if (!tip) return;
+    this.pendingTip = null;
+    this.showToast(tip.text, 5000);
+    this.toast.dataset.tip = tip.keys.join(' ');
+  }
+
   private showToast(msg: string, ms = 0): void {
+    delete this.toast.dataset.tip;
     clearTimeout(this.toastTimer);
     this.toast.replaceChildren(msg ? h('span', {}, msg) : '');
     if (ms) this.toastTimer = window.setTimeout(() => this.toast.replaceChildren(), ms);

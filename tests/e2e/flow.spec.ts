@@ -60,8 +60,9 @@ test('play level 1 with a real swipe, unlock level 2, progress survives reload',
   await page.getByTestId('btn-back').click();
   await page.getByTestId('btn-continue').click();
   await expect(page.getByTestId('game')).toHaveAttribute('data-level', 'O02');
-  // the cut tip was seen once; O02 teaches stars
-  await expect(page.getByTestId('tip')).toHaveAttribute('data-tip', 'stars');
+  // the cut tip was seen once; O02 teaches stars in a banner, without stopping play
+  await expect(page.getByTestId('tip')).toHaveCount(0);
+  await expect(page.getByTestId('toast')).toHaveAttribute('data-tip', 'stars');
   done();
 });
 
@@ -295,9 +296,15 @@ test('challenge levels are marked in the level list and in the game', async ({ p
   await expect(page.locator('.level-btn.boss')).toHaveCount(20);
   await page.getByTestId('level-5').click();
   await expect(page.getByTestId('boss-tag')).toBeVisible();
-  await expect(page.getByTestId('tip')).toHaveAttribute('data-tip', 'challenge');
-  await dismissTip(page);
+  // not a new gesture: explained in a banner while the level runs, no dialog
+  await expect(page.getByTestId('tip')).toHaveCount(0);
+  await expect(page.getByTestId('toast')).toHaveAttribute('data-tip', 'challenge');
+  await expect(page.getByTestId('game')).toHaveAttribute('data-phase', 'running');
   await assertLayout(page);
+  // shown once only
+  await page.getByTestId('btn-game-back').click();
+  await page.getByTestId('level-5').click();
+  await expect(page.getByTestId('toast')).not.toHaveAttribute('data-tip', /challenge/);
 });
 
 test('a real tap on a switch fan button toggles it', async ({ page }, info) => {
