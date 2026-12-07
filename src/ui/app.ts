@@ -15,6 +15,8 @@ import type { SaveStore, Locale } from '../storage/save.ts';
 import { getLocale, setLocale, t } from '../i18n/i18n.ts';
 import { STRINGS, type StringKey } from '../i18n/strings.ts';
 import { h, svg, ICON, starsRow } from './dom.ts';
+import { celebrate, type CelebrationKind } from './celebrate.ts';
+import { ACHIEVEMENTS, SKINS, TRAILS, earned, skinOf, trailOf } from '../game/progression.ts';
 
 /** New mechanics that need a new gesture get a short dialog before play. */
 const MODAL_TIPS = new Set(['cut', 'bubble', 'switch']);
@@ -28,7 +30,7 @@ const POP_TOLERANCE_PX = 24;
 /** Extra radius around a switch-fan button (CSS px). */
 const FAN_TOLERANCE_PX = 16;
 
-type Screen = 'home' | 'levels' | 'settings' | 'game';
+type Screen = 'home' | 'levels' | 'settings' | 'collection' | 'game';
 
 export interface AppOptions {
   root: HTMLElement;
@@ -181,6 +183,7 @@ export class App {
           allDone ? '' : h('small', {}, t('levels.level', { n: next + 1 }))),
         h('div', { class: 'menu-row' },
           h('button', { class: 'glass', 'data-testid': 'btn-levels', onclick: () => this.showLevels() }, svg(ICON.grid), h('span', {}, t('home.levels'))),
+          h('button', { class: 'glass', 'data-testid': 'btn-collection', onclick: () => this.showCollection() }, svg(ICON.trophy), h('span', {}, t('home.collection'))),
           h('button', { class: 'glass', 'data-testid': 'btn-settings', onclick: () => this.showSettings() }, svg(ICON.settings), h('span', {}, t('home.settings'))))),
       h('small', { class: 'version' }, t('home.version'), ' ', this.qa ? h('span', { class: 'badge', 'data-testid': 'qa-badge' }, 'QA') : ''));
     this.mount('home', el);
@@ -247,6 +250,51 @@ export class App {
       h('div', { class: 'scroll', 'data-testid': 'levels-scroll' }, list));
     this.mount('levels', el);
     (focusEl as HTMLElement | null)?.scrollIntoView({ block: 'center' });
+  }
+
+  /** Achievements earned so far (derived from the save). */
+  get achievements(): Set<string> {
+    return earned(this.store.data, LEVELS);
+  }
+
+  /** Achievements and cosmetic looks. Looks never change physics, timing or stars. */
+  showCollection(): void {
+    const d = this.store.data;
+    const got = this.achievements;
+    const name = (id: string) => t(`ach.${id}` as StringKey);
+    const ach = h('ul', { class: 'ach-list', 'data-testid': 'ach-list' }, ...ACHIEVEMENTS.map((a) => {
+      const [n, of] = a.progress(d, LEVELS);
+      const done = n >= of;
+      return h('li', { class: `ach${done ? ' done' : ''}`, 'data-testid': `ach-${a.id}`, 'data-done': String(done) },
+        svg(done ? ICON.trophy : ICON.lock, 'ach-icon'),
+        h('div', {}, h('b', {}, name(a.id)), h('small', {}, t(`ach.${a.id}.d` as StringKey))),
+        h('span', { class: 'ach-n', 'aria-label': t('coll.progress', { n: Math.min(n, of), of }) }, t('coll.progress', { n: Math.min(n, of), of })));
+    }));
+    const pick = (kind: 'skin' | 'trail') => {
+      const items = kind === 'skin' ? SKINS : TRAILS;
+      const cur = (kind === 'skin' ? skinOf(d.settings.skin, got) : trailOf(d.settings.trail, got)).id;
+      return h('div', { class: 'looks', role: 'group', 'data-testid': `${kind}-list` }, ...items.map((it) => {
+        const open = !it.unlock || got.has(it.unlock);
+        const color = kind === 'skin' ? (it as (typeof SKINS)[number]).colors[1] : `rgb(${(it as (typeof TRAILS)[number]).rgb})`;
+        const label = `${t(`${kind}.${it.id}` as StringKey)}${open ? (cur === it.id ? ` · ${t('coll.selected')}` : '') : ` · ${t('coll.locked', { name: name(it.unlock!) })}`}`;
+        return h('button', {
+          class: `look${cur === it.id ? ' on' : ''}${open ? '' : ' locked'}`, 'data-testid': `${kind}-${it.id}`, 'aria-pressed': String(cur === it.id), 'aria-label': label, title: label,
+          'aria-disabled': open ? undefined : 'true',
+          onclick: () => { if (!open) return; this.store.updateSettings({ [kind]: it.id }); this.sfx('tap'); this.showCollection(); },
+        }, h('i', { class: `swatch ${kind}`, style: `--c:${color}` }), h('span', {}, t(`${kind}.${it.id}` as StringKey)), open ? '' : svg(ICON.lock, 'lock'));
+      }));
+    };
+    const el = h('section', { class: 'screen collection', 'data-testid': 'collection' },
+      h('div', { class: 'header' },
+        h('button', { class: 'icon glass', 'aria-label': t('common.back'), 'data-testid': 'btn-back', 'data-autofocus': true, onclick: () => this.showHome() }, svg(ICON.back, 'flip-rtl')),
+        h('h1', {}, t('coll.title')),
+        h('span', { class: 'chip small', 'data-testid': 'ach-count' }, svg(ICON.trophy), `${got.size}/${ACHIEVEMENTS.length}`)),
+      h('div', { class: 'scroll stack' },
+        h('h2', { class: 'sub' }, t('coll.skins')), pick('skin'),
+        h('h2', { class: 'sub' }, t('coll.trails')), pick('trail'),
+        h('p', { class: 'note' }, t('coll.cosmetic')),
+        h('h2', { class: 'sub' }, t('coll.achievements')), ach));
+    this.mount('collection', el);
   }
 
   showSettings(note = ''): void {
@@ -349,8 +397,14 @@ export class GameSession {
   private shakeAt = -10;
   private chargeAt = -10;
 
+  private readonly skin: [string, string, string, string, string];
+  private readonly trailStyle: { rgb: string; length: number };
+
   constructor(private app: App, readonly index: number) {
     this.level = LEVELS[index];
+    const got = app.achievements;
+    this.skin = skinOf(app.store.data.settings.skin, got).colors;
+    this.trailStyle = trailOf(app.store.data.settings.trail, got);
     this.driver = new Driver(this.level.data);
     this.driver.speed = app.speed;
     this.staticStart = isStaticStart(this.level.data.start, this.level.data.ropes);
@@ -564,6 +618,7 @@ export class GameSession {
     const fast = this.app.speed > 1;
     if (s.outcome === 'win') {
       // Progress is committed immediately; the overlay below is presentation only.
+      const before = this.app.achievements;
       const rec = this.app.store.recordWin(this.index, this.level.id, stars, s.endTick, this.level.rev ?? 1);
       this.app.sfx('win', [20, 40, 30]);
       if (rec.unlocked) this.app.sfx('unlock');
@@ -572,7 +627,8 @@ export class GameSession {
       this.burst(s.px, s.py, 18, COLORS.reactor);
       this.burst(s.px, s.py, 12, COLORS.star);
       this.el.dataset.result = 'win';
-      window.setTimeout(() => { if (!this.destroyed) this.showWin(stars, s.endTick, rec.newBest, rec.unlocked); }, this.app.reducedMotion || fast ? 150 : 700);
+      const fresh = [...this.app.achievements].filter((a) => !before.has(a));
+      window.setTimeout(() => { if (!this.destroyed) this.showWin(stars, s.endTick, rec.newBest, rec.unlocked, fresh); }, this.app.reducedMotion || fast ? 150 : 700);
     } else {
       this.app.sfx('fail', 60);
       this.shakeAt = this.time;
@@ -582,7 +638,7 @@ export class GameSession {
     }
   }
 
-  private showWin(stars: number, endTick: number, newBest: boolean, unlocked: number | null): void {
+  private showWin(stars: number, endTick: number, newBest: boolean, unlocked: number | null, fresh: string[] = []): void {
     const last = this.index === LEVELS.length - 1;
     const secs = ((endTick + 1) / TICKS_PER_SECOND).toFixed(2);
     const big = starsRow(stars);
@@ -599,6 +655,7 @@ export class GameSession {
       sectorDone && !last ? h('p', { class: 'sector-line' }, t('win.sectorDone', { name: sectorName(sectorOf(this.index), getLocale()) })) : '',
       unlocked ? h('p', { class: 'unlocked', 'data-testid': 'unlocked' }, svg(ICON.check), t('win.unlocked', { n: unlocked })) : '',
       last ? h('p', {}, t('complete.body')) : '',
+      ...fresh.map((a) => h('p', { class: 'ach-line', 'data-testid': 'new-achievement', 'data-ach': a }, svg(ICON.trophy), t('win.achievement', { name: t(`ach.${a}` as StringKey) }))),
       h('div', { class: 'actions' },
         last
           ? h('button', { class: 'primary', 'data-testid': 'btn-complete-home', onclick: () => this.app.showHome() }, t('complete.home'))
@@ -607,6 +664,14 @@ export class GameSession {
           h('button', { 'data-testid': 'btn-replay', onclick: () => void this.restart(false) }, svg(ICON.restart), h('span', {}, t('win.replay'))),
           h('button', { 'data-testid': 'btn-win-levels', onclick: () => this.app.showLevels(Math.min(LEVELS.length - 1, this.index + 1)) }, svg(ICON.grid), h('span', {}, t('win.levels'))))));
     this.app.showOverlay(d);
+    const kind: CelebrationKind | null = last ? 'finale' : sectorDone ? 'sector' : this.level.boss ? 'challenge' : null;
+    const ov = d.parentElement;
+    if (kind && ov) {
+      const colors = kind === 'finale' ? SECTORS.map((x) => x.theme[2]) : [sectorOf(this.index).theme[2], '#FFD36E', '#FFFFFF'];
+      celebrate(ov, kind, colors, this.app.reducedMotion);
+      d.classList.add(`celebrate-${kind}`);
+      if (kind !== 'challenge') this.app.sfx('unlock', kind === 'finale' ? [30, 60, 30, 60, 80] : [20, 40, 40]);
+    }
   }
 
   private showFail(reason: StringKey): void {
@@ -855,6 +920,9 @@ export class GameSession {
       reducedMotion: still,
       trail: this.trail,
       theme: sectorOf(this.index).theme,
+      motif: sectorOf(this.index).index,
+      skin: this.skin,
+      trailStyle: this.trailStyle,
       shake: Math.max(0, 1 - (this.time - this.shakeAt) / 0.4),
       charge: this.chargeAt > 0 ? Math.max(0, Math.min(1, (this.time - this.chargeAt) / 0.5)) : 0,
     });

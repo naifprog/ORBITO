@@ -40,6 +40,7 @@ export const ICON = {
   play: S('<path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" fill="currentColor"/>'),
   next: S('<path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>'),
   flare: S('<path d="M12 2l2.4 6.2L21 9.3l-5 4.3 1.6 6.6L12 16.6l-5.6 3.6L8 13.6 3 9.3l6.6-1.1z" fill="#FF9F5A" stroke="#FFD36E" stroke-width="1.2" stroke-linejoin="round"/><circle cx="12" cy="11.5" r="2.4" fill="#FFF4D6"/>'),
+  trophy: S('<path d="M7 4h10v4a5 5 0 0 1-10 0z" fill="#FFD36E" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M7 6H4.5a2.5 2.5 0 0 0 2.8 3.6M17 6h2.5a2.5 2.5 0 0 1-2.8 3.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 13v3.5M8.5 20h7l-1-3.5h-5z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>'),
   check: S('<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>'),
   mark: markSvg,
   wordmark: wordmarkSvg,

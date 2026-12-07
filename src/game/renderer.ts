@@ -49,6 +49,11 @@ export interface RenderExtras {
   reducedMotion: boolean;
   trail: { x: number; y: number; t: number }[];
   theme?: [top: string, bottom: string, accent: string];
+  /** cosmetic orb colours [light, mid, deep, glow rgb, ring] and motion trail (never affect play) */
+  skin?: [string, string, string, string, string];
+  trailStyle?: { rgb: string; length: number };
+  /** sector index (0–9): picks the sector's backdrop motif */
+  motif?: number;
   /** 0..1 screen shake after a failure */
   shake?: number;
   /** 0..1 reactor charge-up after a win */
@@ -130,7 +135,7 @@ export class Renderer {
     }
     c.setTransform(this.dpr * this.scale, 0, 0, this.dpr * this.scale, this.dpr * (this.ox + sx), this.dpr * (this.oy + sy));
 
-    this.drawBackdrop(theme, ex.time, still);
+    this.drawBackdrop(theme, ex.time, still, ex.motif ?? -1);
     const hintAction = ex.hint?.action ?? null;
     const cueAlpha = ex.hint ? (ex.hint.cue === 'now' ? 1 : ex.hint.cue === 'soon' ? 0.25 + 0.5 * ex.hint.intensity : 0.35) : 0;
 
@@ -159,7 +164,7 @@ export class Renderer {
     for (const r of level.ropes) this.drawAnchor(r[1], r[2], r[0], s.ropes.includes(r[0]));
 
     if (ex.hintPath && ex.hintPath.length > 1) this.drawHintPath(ex.hintPath, ex.time, still);
-    this.drawOrb(s.px, s.py, s.vx, s.vy, ex.time, still);
+    this.drawOrb(s.px, s.py, s.vx, s.vy, ex.time, still, ex.skin ?? DEFAULT_SKIN, ex.trailStyle ?? DEFAULT_TRAIL);
     if (ex.countdown && ex.countdown > 0) this.drawCountdown(s.px, s.py, ex.countdown);
     if (s.mode === 'bubble' && s.activeBubble >= 0) {
       this.drawBubble(s.px, s.py, level.bubbles[s.activeBubble][2], hintAction === 'pop' ? cueAlpha : 0, ex.time);
@@ -199,12 +204,12 @@ export class Renderer {
     }
   }
 
-  private drawBackdrop(theme: [string, string, string], time: number, still: boolean): void {
+  private drawBackdrop(theme: [string, string, string], time: number, still: boolean, motif: number): void {
     const c = this.ctx;
     const pxScale = this.dpr * this.scale;
-    const key = `${theme.join()}|${pxScale.toFixed(4)}`;
+    const key = `${theme.join()}|${motif}|${pxScale.toFixed(4)}`;
     if (key !== this.bgKey || !this.bg) {
-      this.bg = this.paintBackdrop(theme, pxScale);
+      this.bg = this.paintBackdrop(theme, pxScale, motif);
       this.bgKey = key;
     }
     c.drawImage(this.bg, -2, -2, WORLD_W + 4, WORLD_H + 4);
@@ -218,7 +223,7 @@ export class Renderer {
   }
 
   /** The static part of the backdrop, painted once per theme/size into an offscreen canvas. */
-  private paintBackdrop([top, bottom, accent]: [string, string, string], pxScale: number): HTMLCanvasElement {
+  private paintBackdrop([top, bottom, accent]: [string, string, string], pxScale: number, motif = -1): HTMLCanvasElement {
     const cv = document.createElement('canvas');
     cv.width = Math.max(1, Math.ceil((WORLD_W + 4) * pxScale));
     cv.height = Math.max(1, Math.ceil((WORLD_H + 4) * pxScale));
@@ -240,6 +245,7 @@ export class Renderer {
       c.fillStyle = n;
       c.fillRect(0, 0, WORLD_W, WORLD_H);
     }
+    paintMotif(c, motif, accent);
     c.restore();
     c.strokeStyle = withAlpha(accent, 0.35);
     c.lineWidth = 1.5;
@@ -665,24 +671,25 @@ export class Renderer {
     c.restore();
   }
 
-  private drawOrb(x: number, y: number, vx: number, vy: number, time: number, still: boolean): void {
+  private drawOrb(x: number, y: number, vx: number, vy: number, time: number, still: boolean,
+    [light, mid, deep, glowRgb, ring]: [string, string, string, string, string], trail: { rgb: string; length: number }): void {
     const c = this.ctx;
-    // motion streak
+    // motion streak (cosmetic trail)
     const sp = Math.hypot(vx, vy);
     if (!still && sp > 60) {
       const k = Math.min(1, sp / 600);
-      const tx = x - (vx / sp) * 26 * k, ty = y - (vy / sp) * 26 * k;
+      const tx = x - (vx / sp) * 26 * k * trail.length, ty = y - (vy / sp) * 26 * k * trail.length;
       const g = c.createLinearGradient(x, y, tx, ty);
-      g.addColorStop(0, 'rgba(167,125,255,0.45)');
-      g.addColorStop(1, 'rgba(167,125,255,0)');
+      g.addColorStop(0, `rgba(${trail.rgb},0.45)`);
+      g.addColorStop(1, `rgba(${trail.rgb},0)`);
       c.strokeStyle = g;
       c.lineWidth = BALL_R * 1.6;
       c.lineCap = 'round';
       c.beginPath(); c.moveTo(x, y); c.lineTo(tx, ty); c.stroke();
     }
     const glow = c.createRadialGradient(x, y, BALL_R * 0.5, x, y, BALL_R * 2.6);
-    glow.addColorStop(0, 'rgba(167,125,255,0.6)');
-    glow.addColorStop(1, 'rgba(167,125,255,0)');
+    glow.addColorStop(0, `rgba(${glowRgb},0.6)`);
+    glow.addColorStop(1, `rgba(${glowRgb},0)`);
     c.fillStyle = glow;
     c.beginPath();
     c.arc(x, y, BALL_R * 2.6, 0, Math.PI * 2);
@@ -690,16 +697,16 @@ export class Renderer {
     // orbit ring, back half
     const tilt = -0.35;
     const spin = still ? 0 : time * 2.2;
-    c.strokeStyle = 'rgba(79, 240, 218, 0.55)';
+    c.strokeStyle = withAlpha(ring, 0.55);
     c.lineWidth = 1.8;
     c.beginPath();
     c.ellipse(x, y, BALL_R * 1.75, BALL_R * 0.55, tilt, Math.PI, Math.PI * 2);
     c.stroke();
     const g = c.createRadialGradient(x - 3, y - 4, 1, x, y, BALL_R);
     g.addColorStop(0, '#FFFFFF');
-    g.addColorStop(0.3, COLORS.orbLight);
-    g.addColorStop(0.7, COLORS.orb);
-    g.addColorStop(1, COLORS.orbDeep);
+    g.addColorStop(0.3, light);
+    g.addColorStop(0.7, mid);
+    g.addColorStop(1, deep);
     c.fillStyle = g;
     c.beginPath();
     c.arc(x, y, BALL_R, 0, Math.PI * 2);
@@ -710,7 +717,7 @@ export class Renderer {
     c.arc(x, y, BALL_R * 0.62, -2.6, -1.4);
     c.stroke();
     // orbit ring, front half + a travelling spark
-    c.strokeStyle = COLORS.ring;
+    c.strokeStyle = ring;
     c.lineWidth = 2;
     c.beginPath();
     c.ellipse(x, y, BALL_R * 1.75, BALL_R * 0.55, tilt, 0, Math.PI);
@@ -726,6 +733,9 @@ export class Renderer {
     }
   }
 }
+
+const DEFAULT_SKIN: [string, string, string, string, string] = [COLORS.orbLight, COLORS.orb, COLORS.orbDeep, '167,125,255', COLORS.ring];
+const DEFAULT_TRAIL = { rgb: '167,125,255', length: 1 };
 
 function withAlpha(hex: string, a: number): string {
   const n = parseInt(hex.slice(1), 16);
@@ -763,4 +773,123 @@ function spikes(c: CanvasRenderingContext2D, x: number, y: number, r: number, n:
     else c.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
   }
   c.closePath();
+}
+
+/**
+ * Each sector's own backdrop motif: faint (≤ 0.16 alpha) so the puzzle stays readable,
+ * painted once into the cached backdrop, so it costs nothing per frame.
+ */
+export const MOTIFS = ['orbits', 'streams', 'circuit', 'crystals', 'minefield', 'twin', 'storm', 'spiral', 'halo', 'reactor'] as const;
+
+function paintMotif(c: CanvasRenderingContext2D, motif: number, accent: string): void {
+  if (motif < 0 || motif >= MOTIFS.length) return;
+  const W = WORLD_W, H = WORLD_H;
+  c.save();
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  const line = (a: number, w = 1.2) => { c.strokeStyle = withAlpha(accent, a); c.lineWidth = w; };
+  switch (MOTIFS[motif]) {
+    case 'orbits': { // tilted orbit ellipses around a far planet
+      line(0.13);
+      for (const r of [70, 120, 175, 235]) { c.beginPath(); c.ellipse(W * 0.72, H * 0.22, r, r * 0.38, -0.35, 0, Math.PI * 2); c.stroke(); }
+      c.fillStyle = withAlpha(accent, 0.16); c.beginPath(); c.arc(W * 0.72, H * 0.22, 16, 0, Math.PI * 2); c.fill();
+      break;
+    }
+    case 'streams': { // soft wind streamlines
+      line(0.12, 1.6);
+      for (let k = 0; k < 9; k++) {
+        const y0 = 40 + k * 58;
+        c.beginPath();
+        for (let x = -10; x <= W + 10; x += 10) { const y = y0 + Math.sin(x / 48 + k * 1.3) * 12; if (x === -10) c.moveTo(x, y); else c.lineTo(x, y); }
+        c.stroke();
+      }
+      break;
+    }
+    case 'circuit': { // circuit traces with nodes
+      line(0.12, 1.4);
+      c.fillStyle = withAlpha(accent, 0.18);
+      for (let k = 0; k < 11; k++) {
+        const x = (k * 97) % W, y = 30 + ((k * 173) % (H - 60));
+        const x2 = x + (k % 2 ? 60 : -60), y2 = y + 40;
+        c.beginPath(); c.moveTo(x, y); c.lineTo(x2, y); c.lineTo(x2, y2); c.stroke();
+        c.beginPath(); c.arc(x, y, 3, 0, Math.PI * 2); c.arc(x2, y2, 3, 0, Math.PI * 2); c.fill();
+      }
+      break;
+    }
+    case 'crystals': { // faceted crystal silhouettes rising from the floor and hanging from the ceiling
+      c.fillStyle = withAlpha(accent, 0.09);
+      line(0.16);
+      const shard = (x: number, base: number, h: number, w: number) => {
+        c.beginPath(); c.moveTo(x - w, base); c.lineTo(x - w * 0.4, base - h); c.lineTo(x + w * 0.2, base - h * 1.12); c.lineTo(x + w, base); c.closePath(); c.fill(); c.stroke();
+      };
+      for (const [x, h, w] of [[30, 70, 16], [62, 42, 11], [300, 85, 18], [334, 50, 12], [180, 30, 9]]) shard(x, H + 2, h, w);
+      for (const [x, h, w] of [[110, -44, 12], [250, -60, 14]]) shard(x, -2, h, w);
+      break;
+    }
+    case 'minefield': { // faint warning dots in a loose hex grid
+      c.fillStyle = withAlpha(accent, 0.12);
+      for (let row = 0; row < 12; row++) for (let col = 0; col < 8; col++) {
+        const x = col * 50 + (row % 2 ? 25 : 0), y = row * 48 + 18;
+        if ((row * 7 + col * 3) % 5 === 0) { c.beginPath(); c.arc(x, y, 2.4, 0, Math.PI * 2); c.fill(); }
+      }
+      line(0.1, 6);
+      c.setLineDash([14, 14]);
+      c.beginPath(); c.moveTo(-10, H - 14); c.lineTo(W + 10, H - 14); c.stroke();
+      c.setLineDash([]);
+      break;
+    }
+    case 'twin': { // two moons and an observatory arc
+      c.fillStyle = withAlpha(accent, 0.14);
+      c.beginPath(); c.arc(W * 0.22, H * 0.16, 26, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.arc(W * 0.8, H * 0.1, 15, 0, Math.PI * 2); c.fill();
+      line(0.12);
+      for (const r of [140, 158]) { c.beginPath(); c.arc(W / 2, H + 40, r, Math.PI * 1.08, Math.PI * 1.92); c.stroke(); }
+      break;
+    }
+    case 'storm': { // diagonal storm bands and a lightning fork
+      line(0.09, 10);
+      for (let k = -2; k < 7; k++) { c.beginPath(); c.moveTo(k * 70, 0); c.lineTo(k * 70 + 160, H); c.stroke(); }
+      line(0.16, 1.6);
+      c.beginPath(); c.moveTo(290, 0); c.lineTo(270, 70); c.lineTo(292, 80); c.lineTo(262, 170); c.stroke();
+      break;
+    }
+    case 'spiral': { // nebula spiral arms
+      line(0.12, 2);
+      for (let arm = 0; arm < 3; arm++) {
+        c.beginPath();
+        for (let t = 0; t < 5.5; t += 0.08) {
+          const r = 12 + t * 34, a = t + arm * (Math.PI * 2 / 3);
+          const x = W / 2 + Math.cos(a) * r, y = H * 0.45 + Math.sin(a) * r * 0.8;
+          if (t === 0) c.moveTo(x, y); else c.lineTo(x, y);
+        }
+        c.stroke();
+      }
+      break;
+    }
+    case 'halo': { // a golden halo with rays
+      line(0.15, 2);
+      c.beginPath(); c.arc(W / 2, H * 0.3, 120, 0, Math.PI * 2); c.stroke();
+      line(0.08, 1.2);
+      for (let k = 0; k < 24; k++) {
+        const a = (k / 24) * Math.PI * 2;
+        c.beginPath(); c.moveTo(W / 2 + Math.cos(a) * 130, H * 0.3 + Math.sin(a) * 130); c.lineTo(W / 2 + Math.cos(a) * 170, H * 0.3 + Math.sin(a) * 170); c.stroke();
+      }
+      break;
+    }
+    case 'reactor': { // reactor core: nested hexagons and a glow from below
+      const g = c.createRadialGradient(W / 2, H + 30, 0, W / 2, H + 30, 230);
+      g.addColorStop(0, withAlpha(accent, 0.22));
+      g.addColorStop(1, withAlpha(accent, 0));
+      c.fillStyle = g;
+      c.fillRect(0, 0, W, H);
+      line(0.13, 1.4);
+      for (const r of [60, 100, 145]) {
+        c.beginPath();
+        for (let k = 0; k <= 6; k++) { const a = (k / 6) * Math.PI * 2 + Math.PI / 6; const x = W / 2 + Math.cos(a) * r, y = H + 10 + Math.sin(a) * r; if (k === 0) c.moveTo(x, y); else c.lineTo(x, y); }
+        c.stroke();
+      }
+      break;
+    }
+  }
+  c.restore();
 }

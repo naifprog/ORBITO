@@ -11,7 +11,8 @@
  */
 export type Locale = 'ar' | 'en';
 
-export interface Settings { locale: Locale; sound: boolean; haptics: boolean; motion: boolean }
+/** `skin` / `trail`: cosmetic choices (ids from src/game/progression.ts; an unknown or locked id shows the default) */
+export interface Settings { locale: Locale; sound: boolean; haptics: boolean; motion: boolean; skin: string; trail: string }
 
 export interface SaveData {
   version: 2;
@@ -21,6 +22,8 @@ export interface SaveData {
   /** mechanic tips already shown */
   tips: string[];
   settings: Settings;
+  /** how many times a level's record was improved (achievements) */
+  improved: number;
 }
 
 export const SAVE_KEY = 'orbito.save.v2';
@@ -37,10 +40,11 @@ export interface KV {
 }
 
 export function defaultSave(): SaveData {
-  return { version: 2, highestUnlocked: 1, best: {}, tips: [], settings: { locale: 'ar', sound: true, haptics: true, motion: true } };
+  return { version: 2, highestUnlocked: 1, best: {}, tips: [], settings: { locale: 'ar', sound: true, haptics: true, motion: true, skin: 'violet', trail: 'classic' }, improved: 0 };
 }
 
 const TIP = /^[a-z-]{1,24}$/;
+const COSMETIC = /^[a-z-]{1,16}$/;
 
 function readBest(raw: unknown, ids: readonly string[], out: SaveData): void {
   if (!raw || typeof raw !== 'object') return;
@@ -60,6 +64,8 @@ function readSettings(raw: unknown, out: SaveData): void {
   if (typeof s.sound === 'boolean') out.settings.sound = s.sound;
   if (typeof s.haptics === 'boolean') out.settings.haptics = s.haptics;
   if (typeof s.motion === 'boolean') out.settings.motion = s.motion;
+  if (typeof s.skin === 'string' && COSMETIC.test(s.skin)) out.settings.skin = s.skin;
+  if (typeof s.trail === 'string' && COSMETIC.test(s.trail)) out.settings.trail = s.trail;
 }
 
 /** Every cleared level unlocks the one after it, even if highestUnlocked was damaged. */
@@ -81,6 +87,8 @@ export function sanitize(raw: unknown, ids: readonly string[]): SaveData {
   readBest(r.best, ids, out);
   if (Array.isArray(r.tips)) out.tips = [...new Set(r.tips.filter((x): x is string => typeof x === 'string' && TIP.test(x)))];
   readSettings(r.settings, out);
+  const im = r.improved;
+  if (typeof im === 'number' && Number.isInteger(im) && im >= 0 && im <= 1_000_000) out.improved = im;
   closeUnlocks(out, ids);
   return out;
 }
@@ -175,6 +183,7 @@ export class SaveStore {
     } else if (!prev || stars > prev.stars || (stars === prev.stars && tick < prev.tick)) {
       this.data.best[levelId] = rec(stars);
       newBest = true;
+      if (prev) this.data.improved++;
     }
     let unlocked: number | null = null;
     const next = levelIndex + 2; // levelIndex is 0-based; the last level unlocks nothing

@@ -166,7 +166,7 @@ test('settings: switch to English (LTR) and back; toggles persist', async ({ pag
   await dismissTip(page);
   await assertLayout(page);
   const save = await page.evaluate(() => JSON.parse(localStorage.getItem('orbito.save.v2')!));
-  expect(save.settings).toEqual({ locale: 'en', sound: false, haptics: false, motion: true });
+  expect(save.settings).toEqual({ locale: 'en', sound: false, haptics: false, motion: true, skin: 'violet', trail: 'classic' });
   await page.getByTestId('btn-game-back').click();
   await page.getByTestId('btn-back').click();
   await page.getByTestId('btn-settings').click();
@@ -214,6 +214,7 @@ test('level 100 win shows the campaign-complete screen and returns home', async 
   await expect(page.getByTestId('win')).toBeVisible({ timeout: 10_000 });
   await expect(page.getByTestId('btn-next')).toHaveCount(0);
   await expect(page.getByTestId('unlocked')).toHaveCount(0);
+  await expect(page.getByTestId('celebration')).toHaveAttribute('data-kind', 'finale');
   await page.getByTestId('btn-complete-home').click();
   await expect(page.getByTestId('home')).toBeVisible();
 });
@@ -307,6 +308,57 @@ test('a static level starts at once (no pause where nothing moves)', async ({ pa
   await dismissTip(page);
   await expect(page.getByTestId('game')).toHaveAttribute('data-phase', 'running');
   await expect(page.getByTestId('game')).not.toHaveAttribute('data-reading', '1');
+});
+
+test('challenge and sector wins celebrate; reduced motion keeps it still', async ({ page }) => {
+  await page.goto('/?qa&notips&speed=4');
+  await page.evaluate(() => { const o = (window as any).__orbito; o.open(4); o.schedule(o.levels[4].solution); });
+  await page.getByTestId('btn-start').click();
+  await expect(page.getByTestId('celebration')).toHaveAttribute('data-kind', 'challenge', { timeout: 10_000 });
+  await page.evaluate(() => { const o = (window as any).__orbito; o.open(9); o.schedule(o.levels[9].solution); });
+  await page.getByTestId('btn-start').click();
+  await expect(page.getByTestId('celebration')).toHaveAttribute('data-kind', 'sector', { timeout: 10_000 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.reload(); // the OS preference is read at start
+  await page.evaluate(() => { const o = (window as any).__orbito; o.open(19); o.schedule(o.levels[19].solution); });
+  await page.getByTestId('btn-start').click();
+  await expect(page.getByTestId('celebration')).toHaveClass(/still/, { timeout: 10_000 });
+});
+
+test('collection: achievements from progress; cosmetic looks unlock, persist and never change the result', async ({ page }) => {
+  await freshStart(page);
+  await page.getByTestId('btn-collection').click();
+  await expect(page.getByTestId('ach-count')).toHaveText(/0\/11/);
+  await expect(page.getByTestId('skin-aqua')).toHaveAttribute('aria-disabled', 'true');
+  await page.getByTestId('skin-aqua').click({ force: true });
+  await expect(page.getByTestId('skin-violet')).toHaveAttribute('aria-pressed', 'true');
+  await assertLayout(page);
+  // a save that has cleared the first challenge (#5) with 3 stars on 1–5
+  await page.evaluate(() => localStorage.setItem('orbito.save.v2', JSON.stringify({ version: 2, highestUnlocked: 6, best: { O01: { stars: 3, tick: 108 }, O02: { stars: 3, tick: 127 }, O06: { stars: 3, tick: 150 }, O05: { stars: 3, tick: 150 }, O04: { stars: 3, tick: 150 } }, tips: [], settings: { locale: 'en', sound: false, haptics: false, motion: true } })));
+  await page.reload();
+  await page.getByTestId('btn-collection').click();
+  await expect(page.getByTestId('ach-first-challenge')).toHaveAttribute('data-done', 'true');
+  await expect(page.getByTestId('ach-campaign')).toHaveAttribute('data-done', 'false');
+  await page.getByTestId('skin-aqua').click();
+  await expect(page.getByTestId('skin-aqua')).toHaveAttribute('aria-pressed', 'true');
+  await assertLayout(page);
+  await page.reload();
+  await page.getByTestId('btn-collection').click();
+  await expect(page.getByTestId('skin-aqua')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('the orb look is cosmetic: same solution, same tick and stars with any skin', async ({ page }) => {
+  await page.goto('/?qa&notips');
+  const run = async () => {
+    await page.evaluate(() => { const o = (window as any).__orbito; o.open(4); o.schedule(o.levels[4].solution); });
+    await page.getByTestId('btn-start').click();
+    await expect(page.getByTestId('win')).toBeVisible({ timeout: 10_000 });
+    return [await page.getByTestId('win').getAttribute('data-tick'), await page.getByTestId('win').getAttribute('data-stars')];
+  };
+  const a = await run();
+  await page.evaluate(() => { const k = 'orbito.qa.save.v2'; const d = JSON.parse(localStorage.getItem(k)!); d.settings.skin = 'nova'; d.settings.trail = 'aurora'; d.best = Object.fromEntries((window as any).__orbito.levels.map((l: any) => [l.id, { stars: 3, tick: 99 }])); d.highestUnlocked = 100; localStorage.setItem(k, JSON.stringify(d)); });
+  await page.reload();
+  expect(await run()).toEqual(a);
 });
 
 test('a progress write from another tab is not overwritten when this tab closes', async ({ page }) => {

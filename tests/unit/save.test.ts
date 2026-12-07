@@ -13,7 +13,7 @@ const IDS = ['O01', 'O02', 'O06', 'O05', 'O04', 'O09', 'O07', 'L008', 'L009', 'O
 
 describe('save v2', () => {
   it('defaults', () => {
-    expect(defaultSave()).toEqual({ version: 2, highestUnlocked: 1, best: {}, tips: [], settings: { locale: 'ar', sound: true, haptics: true, motion: true } });
+    expect(defaultSave()).toEqual({ version: 2, highestUnlocked: 1, best: {}, tips: [], settings: { locale: 'ar', sound: true, haptics: true, motion: true, skin: 'violet', trail: 'classic' }, improved: 0 });
   });
 
   it('round-trips through storage (survives reopen)', () => {
@@ -25,7 +25,7 @@ describe('save v2', () => {
     const b = new SaveStore(kv, IDS);
     expect(b.data.highestUnlocked).toBe(2);
     expect(b.data.best.O01).toEqual({ stars: 3, tick: 108 });
-    expect(b.data.settings).toEqual({ locale: 'en', sound: false, haptics: true, motion: true });
+    expect(b.data.settings).toEqual({ locale: 'en', sound: false, haptics: true, motion: true, skin: 'violet', trail: 'classic' });
     expect(b.data.tips).toEqual(['cut']);
     expect(kv.getItem(SAVE_KEY)).not.toBeNull();
   });
@@ -40,7 +40,7 @@ describe('save v2', () => {
     expect(fixed.highestUnlocked).toBe(IDS.length);
     expect(fixed.best).toEqual({ O02: { stars: 2, tick: 50 } });
     expect(fixed.tips).toEqual(['cut']);
-    expect(fixed.settings).toEqual({ locale: 'ar', sound: true, haptics: false, motion: true });
+    expect(fixed.settings).toEqual({ locale: 'ar', sound: true, haptics: false, motion: true, skin: 'violet', trail: 'classic' });
     expect(sanitize({ version: 2, highestUnlocked: -3 }, IDS).highestUnlocked).toBe(1);
     expect(sanitize({ version: 2, highestUnlocked: 2.5 }, IDS).highestUnlocked).toBe(1);
   });
@@ -118,7 +118,7 @@ describe('migration from v1 (10 levels, original order)', () => {
     expect(s.migrated).toBe(true);
     expect(s.data.version).toBe(2);
     expect(s.data.best).toEqual(v1.best);
-    expect(s.data.settings).toEqual({ locale: 'en', sound: false, haptics: true, motion: true });
+    expect(s.data.settings).toEqual({ locale: 'en', sound: false, haptics: true, motion: true, skin: 'violet', trail: 'classic' });
     // O03 is now level 10: clearing it unlocks level 11; 4 levels were reachable before.
     expect(s.data.highestUnlocked).toBe(11);
     expect(kv.getItem(LEGACY_SAVE_KEY)).toBe(JSON.stringify(v1));
@@ -191,5 +191,26 @@ describe('save recovery', () => {
     st.recordWin(1, 'O02', 3, 120);
     expect(st.recordWin(1, 'O02', 2, 110, 2).newBest).toBe(false);
     expect(st.data.best.O02).toEqual({ stars: 3, tick: 120 });
+  });
+});
+
+describe('cosmetics and the improvement counter', () => {
+  it('keeps valid cosmetic ids, drops junk, counts only real improvements', () => {
+    const kv = new Mem();
+    const s = new SaveStore(kv, IDS);
+    s.updateSettings({ skin: 'aqua', trail: 'comet' });
+    s.recordWin(0, 'O01', 2, 150); // first clear: not an improvement
+    s.recordWin(0, 'O01', 2, 160); // slower: nothing
+    s.recordWin(0, 'O01', 3, 170); // more stars: improvement
+    s.recordWin(0, 'O01', 3, 140); // faster: improvement
+    expect(s.data.improved).toBe(2);
+    const back = new SaveStore(kv, IDS);
+    expect(back.data.settings.skin).toBe('aqua');
+    expect(back.data.settings.trail).toBe('comet');
+    expect(back.data.improved).toBe(2);
+    const bad = sanitize({ version: 2, highestUnlocked: 1, best: {}, improved: -3, settings: { skin: '<img>', trail: 42 } }, IDS);
+    expect(bad.settings.skin).toBe('violet');
+    expect(bad.settings.trail).toBe('classic');
+    expect(bad.improved).toBe(0);
   });
 });
