@@ -25,6 +25,8 @@ export interface SaveData {
 export const SAVE_KEY = 'orbito.save.v2';
 export const QA_SAVE_KEY = 'orbito.qa.save.v2';
 export const LEGACY_SAVE_KEY = 'orbito.save.v1';
+export const BACKUP_SUFFIX = '.bak';
+export const CORRUPT_SUFFIX = '.corrupt';
 export const LEGACY_QA_SAVE_KEY = 'orbito.qa.save.v1';
 
 export interface KV {
@@ -115,8 +117,21 @@ export class SaveStore {
         return;
       }
     }
-    this.data = txt === null ? defaultSave() : sanitize(this.parse(txt), ids);
+    const parsed = txt === null ? null : this.parse(txt);
+    if (txt !== null && parsed !== null && typeof parsed === 'object') { this.data = sanitize(parsed, ids); return; }
+    // Main copy missing or unreadable (e.g. the app was killed mid-write, or storage was damaged):
+    // fall back to the mirror written after every successful save, and keep the damaged text aside.
+    const bak = this.read(key + BACKUP_SUFFIX);
+    const pb = bak === null ? null : this.parse(bak);
+    const fromBak = pb !== null && typeof pb === 'object' ? pb : null;
+    if (txt !== null) { try { this.kv?.setItem(key + CORRUPT_SUFFIX, txt); } catch { /* storage full */ } }
+    this.data = fromBak !== null ? sanitize(fromBak, ids) : defaultSave();
+    this.recovered = txt !== null && fromBak !== null;
+    if (txt !== null) this.persist();
   }
+
+  /** true when the main copy was unreadable and progress was restored from the backup mirror */
+  readonly recovered: boolean = false;
 
   get levelCount(): number {
     return this.ids.length;
@@ -136,7 +151,10 @@ export class SaveStore {
     try {
       const txt = JSON.stringify(this.data);
       this.kv.setItem(this.key, txt);
-      return this.kv.getItem(this.key) === txt;
+      const ok = this.kv.getItem(this.key) === txt;
+      // mirror only a verified write, so the backup is always a complete, readable document
+      if (ok) { try { this.kv.setItem(this.key + BACKUP_SUFFIX, txt); } catch { /* storage full: main copy is still good */ } }
+      return ok;
     } catch {
       return false;
     }

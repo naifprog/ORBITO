@@ -17,7 +17,8 @@
     "brand:export": "node tools/brand-export.ts",
     "screenshots": "node tools/screenshots.ts",
     "levels:report": "node tools/levels-report.ts",
-    "perf": "node tools/perf.ts"
+    "perf": "node tools/perf.ts",
+    "latency": "node tools/input-latency.ts"
   },
   "engines": {
     "node": ">=22.18"

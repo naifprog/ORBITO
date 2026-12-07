@@ -20,21 +20,32 @@ export class Driver {
   private schedule: TimedAction[] = [];
   /** Tick at which each player action was actually accepted. */
   readonly log: TimedAction[] = [];
+  /**
+   * Player inputs waiting for their exact tick. An input carries the real time it happened
+   * (event.timeStamp, ms), so it is applied at the step that time falls in, not at the next
+   * frame. The result of a timed move therefore no longer depends on the frame rate.
+   */
+  private inbox: { action: Action; at: number }[] = [];
+  /** Real time (ms) the simulation has reached, valid while running; NaN = unknown. */
+  private clockMs = NaN;
+  /** Inputs whose timestamp is more than this far from the clock are applied at the next step. */
+  static readonly MAX_INPUT_SKEW_MS = 250;
 
   constructor(level: LevelData) {
     this.sim = new Simulation(level);
   }
 
-  start(): void {
-    if (this.phase === 'ready') this.phase = 'running';
+  /** `atMs`: real time the round starts (same clock as input timestamps), when known. */
+  start(atMs?: number): void {
+    if (this.phase === 'ready') { this.phase = 'running'; this.acc = 0; this.clockMs = atMs ?? NaN; }
   }
 
   pause(): void {
     if (this.phase === 'running') this.phase = 'paused';
   }
 
-  resume(): void {
-    if (this.phase === 'paused') { this.phase = 'running'; this.acc = 0; }
+  resume(atMs?: number): void {
+    if (this.phase === 'paused') { this.phase = 'running'; this.acc = 0; this.clockMs = atMs ?? NaN; this.inbox.length = 0; }
   }
 
   restart(): void {
@@ -42,6 +53,8 @@ export class Driver {
     this.phase = 'ready';
     this.acc = 0;
     this.log.length = 0;
+    this.inbox.length = 0;
+    this.clockMs = NaN;
   }
 
   /** QA: schedule actions at exact ticks (applied at the start of that step). */
@@ -49,19 +62,36 @@ export class Driver {
     this.schedule = [...events].sort((a, b) => a[0] - b[0]);
   }
 
-  /** Player input: applied at the next step. Returns false when rejected. */
-  input(action: Action): boolean {
+  /**
+   * Player input. Without `atMs` it is applied at the next step. With `atMs` (the event's
+   * timestamp, same clock as `advance`'s `nowMs`) it is applied at the step that real time falls
+   * in during the next `advance`. Returns false when the action is not possible right now.
+   */
+  input(action: Action, atMs?: number): boolean {
     if (this.phase !== 'running') return false;
+    if (!this.sim.canApply(action)) return false;
+    if (atMs !== undefined && Number.isFinite(this.clockMs) && Math.abs(atMs - this.clockMs) <= Driver.MAX_INPUT_SKEW_MS) {
+      if (this.inbox.some((q) => q.action === action)) return false;
+      this.inbox.push({ action, at: atMs });
+      return true;
+    }
     const ok = this.sim.queue(action);
     if (ok) this.log.push([this.sim.state.tick, action]);
     return ok;
   }
 
-  /** Advance by real seconds. Returns all simulation events produced. */
-  advance(seconds: number): SimEvent[] {
+  /**
+   * Advance by real seconds. `nowMs` (optional) is the real time at the end of this interval;
+   * it lets timestamped inputs land on the right step. Returns all simulation events produced.
+   */
+  advance(seconds: number, nowMs?: number): SimEvent[] {
     const out: SimEvent[] = [];
     if (this.phase !== 'running') return out;
-    this.acc += Math.max(0, seconds) * this.speed;
+    const dtS = Math.max(0, seconds);
+    this.acc += dtS * this.speed;
+    // Real time at which the next step starts: the sim lags `now` by the unsimulated time.
+    const msPerStep = (DT * 1000) / this.speed;
+    let stepStart = nowMs === undefined ? NaN : nowMs - (this.acc / DT) * msPerStep;
     const cap = MAX_STEPS_PER_ADVANCE * this.speed;
     let steps = 0;
     while (this.acc >= DT - 1e-9 && steps < cap) {
@@ -71,11 +101,27 @@ export class Driver {
         const [, a] = this.schedule.shift()!;
         if (this.sim.queue(a)) this.log.push([this.sim.state.tick, a]);
       }
+      // timestamped player inputs that happened before this step started
+      if (this.inbox.length) {
+        const due = Number.isNaN(stepStart) ? this.inbox.splice(0) : this.inbox.filter((q) => q.at <= stepStart + 1e-6);
+        if (due.length) {
+          this.inbox = this.inbox.filter((q) => !due.includes(q));
+          due.sort((a, b) => a.at - b.at);
+          for (const q of due) {
+            if (this.sim.queue(q.action)) this.log.push([this.sim.state.tick, q.action]);
+            // one cut per step: a second cut in the same step moves to the next one
+            else if (this.sim.canApply(q.action)) this.inbox.unshift(q);
+          }
+        }
+      }
+      stepStart += msPerStep;
       this.sim.step();
       out.push(...this.sim.events);
       if (this.sim.state.outcome !== 'running') { this.phase = 'ended'; this.acc = 0; break; }
     }
     if (steps === cap) this.acc = Math.min(this.acc, DT);
+    if (nowMs !== undefined) this.clockMs = nowMs;
+    if (this.phase !== 'running') this.inbox.length = 0;
     return out;
   }
 }

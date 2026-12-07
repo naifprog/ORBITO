@@ -4,7 +4,7 @@
  */
 import { TICKS_PER_SECOND } from '../core/sim.ts';
 import type { Action, TimedAction } from '../core/types.ts';
-import { swipeCutsRope } from '../core/geometry.ts';
+import { swipeRopeDistance } from '../core/geometry.ts';
 import { Driver } from '../game/driver.ts';
 import { computeHint, isStaticStart, type HintState } from '../game/hint.ts';
 import { Renderer, type FadingRope, type Particle, COLORS, fanButton, FAN_BUTTON_R } from '../game/renderer.ts';
@@ -442,7 +442,7 @@ export class GameSession {
   start(): void {
     if (this.driver.phase !== 'ready' || this.app.hasOverlay) return;
     this.app.audio.unlock();
-    this.driver.start();
+    this.driver.start(performance.now());
     this.startBar.hidden = true;
     this.app.sfx('tap');
     this.updateSrActions();
@@ -505,7 +505,7 @@ export class GameSession {
       h('h2', {}, t('pause.title')),
       h('p', { class: 'muted' }, `${t('game.levelNo', { n: this.index + 1 })} · ${levelName(this.level, getLocale())}`),
       h('div', { class: 'actions' },
-        h('button', { class: 'primary', 'data-testid': 'btn-resume', onclick: () => { this.app.closeOverlay(); this.driver.resume(); this.last = performance.now(); } }, t('pause.continue')),
+        h('button', { class: 'primary', 'data-testid': 'btn-resume', onclick: () => { this.app.closeOverlay(); this.last = performance.now(); this.driver.resume(this.last); } }, t('pause.continue')),
         h('button', { 'data-testid': 'btn-pause-restart', onclick: () => void this.restart() }, svg(ICON.restart), h('span', {}, t('pause.restart'))),
         h('button', { 'data-testid': 'btn-exit', onclick: () => void this.requestExit() }, t('pause.exit'))));
     this.app.showOverlay(d);
@@ -637,7 +637,7 @@ export class GameSession {
     const s = this.driver.sim.state;
     if (s.mode === 'bubble' && s.activeBubble >= 0) {
       const r = this.level.data.bubbles[s.activeBubble][2] + POP_TOLERANCE_PX / this.renderer.scale;
-      if (Math.hypot(p.x - s.px, p.y - s.py) <= r) { this.act('pop'); return; }
+      if (Math.hypot(p.x - s.px, p.y - s.py) <= r) { this.act('pop', e.timeStamp); return; }
     }
     let best = -1, bestD = Infinity;
     this.level.data.fans.forEach((f, i) => {
@@ -646,7 +646,7 @@ export class GameSession {
       const dd = Math.hypot(p.x - b.x, p.y - b.y);
       if (dd <= FAN_BUTTON_R + FAN_TOLERANCE_PX / this.renderer.scale && dd < bestD) { best = i; bestD = dd; }
     });
-    if (best >= 0) { this.act(`fan:${best}`); this.gesture.cut = true; }
+    if (best >= 0) { this.act(`fan:${best}`, e.timeStamp); this.gesture.cut = true; }
   };
 
   private onMove = (e: PointerEvent): void => {
@@ -658,13 +658,15 @@ export class GameSession {
     if (!g.cut && this.driver.phase === 'running') {
       const s = this.driver.sim.state;
       const tol = CUT_TOLERANCE_PX / this.renderer.scale;
-      // One swipe cuts at most one rope; pick the rope nearest the swipe.
+      // One swipe cuts at most one rope: the one nearest the swipe (not the first in level order).
+      const ball = { x: s.px, y: s.py };
+      let pick: string | null = null, pickD = Infinity;
       for (const r of this.level.data.ropes) {
         if (!s.ropes.includes(r[0])) continue;
-        if (swipeCutsRope(g.last, p, { x: r[1], y: r[2] }, { x: s.px, y: s.py }, tol, 10)) {
-          if (this.act(`cut:${r[0]}`)) { g.cut = true; break; }
-        }
+        const d = swipeRopeDistance(g.last, p, { x: r[1], y: r[2] }, ball, 10);
+        if (d <= tol && d < pickD) { pick = r[0]; pickD = d; }
       }
+      if (pick && this.act(`cut:${pick}`, e.timeStamp)) g.cut = true;
     }
     g.last = p;
   };
@@ -674,9 +676,9 @@ export class GameSession {
   };
 
   /** Send an action to the engine; feedback only if accepted. */
-  act(action: Action): boolean {
+  act(action: Action, atMs?: number): boolean {
     const s = this.driver.sim.state;
-    const ok = this.driver.input(action);
+    const ok = this.driver.input(action, atMs);
     if (!ok) return false;
     if (action.startsWith('cut:')) {
       const r = this.level.data.ropes.find((x) => x[0] === action.slice(4))!;
@@ -697,7 +699,7 @@ export class GameSession {
     const dt = Math.min(0.25, Math.max(0, (now - this.last) / 1000));
     this.last = now;
     this.time += dt;
-    const events = this.driver.advance(dt);
+    const events = this.driver.advance(dt, now);
     let refresh = false;
     for (const ev of events) {
       switch (ev.type) {

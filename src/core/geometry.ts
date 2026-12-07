@@ -36,9 +36,14 @@ export function segmentDistance(a: Vec, b: Vec, c: Vec, d: Vec): number {
  * to the ball are excluded so that tapping the orb itself is not a cut.
  */
 export function swipeCutsRope(s0: Vec, s1: Vec, anchor: Vec, ball: Vec, tolerance: number, ballRadius: number): boolean {
+  return swipeRopeDistance(s0, s1, anchor, ball, ballRadius) <= tolerance;
+}
+
+/** Distance between the swipe segment and the cuttable part of the rope (Infinity when the rope is too short). */
+export function swipeRopeDistance(s0: Vec, s1: Vec, anchor: Vec, ball: Vec, ballRadius: number): number {
   const len = Math.hypot(ball.x - anchor.x, ball.y - anchor.y);
-  if (len <= ballRadius) return false;
+  if (len <= ballRadius) return Infinity;
   const k = (len - ballRadius) / len;
   const end = { x: anchor.x + (ball.x - anchor.x) * k, y: anchor.y + (ball.y - anchor.y) * k };
-  return segmentDistance(s0, s1, anchor, end) <= tolerance;
+  return segmentDistance(s0, s1, anchor, end);
 }

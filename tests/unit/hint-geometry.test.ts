@@ -53,3 +53,18 @@ describe('swipe geometry', () => {
     expect(segmentsIntersect({ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 5 }, { x: 10, y: 5 })).toBe(false);
   });
 });
+
+describe('swipe picks the nearest rope', async () => {
+  const { swipeRopeDistance } = await import('../../src/core/geometry.ts');
+  it('a swipe near rope B but within tolerance of A measures B as nearer', () => {
+    const ball = { x: 180, y: 200 };
+    const A = { x: 140, y: 60 }, B = { x: 200, y: 60 };
+    // short horizontal swipe crossing B's rope, ending a few units short of A's
+    const s0 = { x: 205, y: 120 }, s1 = { x: 172, y: 120 };
+    const dA = swipeRopeDistance(s0, s1, A, ball, 10);
+    const dB = swipeRopeDistance(s0, s1, B, ball, 10);
+    expect(dB).toBe(0);
+    expect(dA).toBeGreaterThan(0);
+    expect(dA).toBeLessThan(20); // inside a typical touch tolerance, so the old first-match rule could pick A
+  });
+});

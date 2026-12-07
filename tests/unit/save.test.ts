@@ -138,3 +138,39 @@ describe('migration from v1 (10 levels, original order)', () => {
     expect(new SaveStore(kv, IDS).data).toEqual(defaultSave());
   });
 });
+
+describe('save recovery', () => {
+  it('restores from the backup mirror when the main copy is damaged, and keeps the damaged text', async () => {
+    const { BACKUP_SUFFIX, CORRUPT_SUFFIX } = await import('../../src/storage/save.ts');
+    const kv = new Mem();
+    const a = new SaveStore(kv, IDS);
+    a.recordWin(0, 'O01', 3, 108);
+    a.recordWin(1, 'O02', 2, 140);
+    expect(kv.getItem(SAVE_KEY + BACKUP_SUFFIX)).toBe(kv.getItem(SAVE_KEY));
+    kv.setItem(SAVE_KEY, '{"version":2,"highestUnl'); // cut off mid-write
+    const b = new SaveStore(kv, IDS);
+    expect(b.recovered).toBe(true);
+    expect(b.data.highestUnlocked).toBe(3);
+    expect(b.data.best.O02).toEqual({ stars: 2, tick: 140 });
+    expect(kv.getItem(SAVE_KEY + CORRUPT_SUFFIX)).toBe('{"version":2,"highestUnl');
+    expect(JSON.parse(kv.getItem(SAVE_KEY)!).highestUnlocked).toBe(3);
+  });
+
+  it('a damaged save with no backup starts fresh but still keeps the damaged text', async () => {
+    const { CORRUPT_SUFFIX } = await import('../../src/storage/save.ts');
+    const kv = new Mem();
+    kv.setItem(SAVE_KEY, 'garbage');
+    const s = new SaveStore(kv, IDS);
+    expect(s.recovered).toBe(false);
+    expect(s.data).toEqual(defaultSave());
+    expect(kv.getItem(SAVE_KEY + CORRUPT_SUFFIX)).toBe('garbage');
+  });
+
+  it('a non-object JSON main copy is treated as damaged', () => {
+    const kv = new Mem();
+    const a = new SaveStore(kv, IDS);
+    a.recordWin(0, 'O01', 3, 108);
+    kv.setItem(SAVE_KEY, '42');
+    expect(new SaveStore(kv, IDS).data.best.O01).toEqual({ stars: 3, tick: 108 });
+  });
+});
