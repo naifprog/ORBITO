@@ -16,7 +16,8 @@ export interface Settings { locale: Locale; sound: boolean; haptics: boolean; mo
 export interface SaveData {
   version: 2;
   highestUnlocked: number;
-  best: Record<string, { stars: number; tick: number }>;
+  /** `rev`: design revision the record was made on (absent = 1); a redesigned level keeps its stars but not its old time */
+  best: Record<string, { stars: number; tick: number; rev?: number }>;
   /** mechanic tips already shown */
   tips: string[];
   settings: Settings;
@@ -45,10 +46,10 @@ function readBest(raw: unknown, ids: readonly string[], out: SaveData): void {
   if (!raw || typeof raw !== 'object') return;
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
     if (!ids.includes(k) || !v || typeof v !== 'object') continue;
-    const { stars, tick } = v as Record<string, unknown>;
+    const { stars, tick, rev } = v as Record<string, unknown>;
     if (typeof stars !== 'number' || !Number.isInteger(stars) || stars < 0 || stars > 3) continue;
     if (typeof tick !== 'number' || !Number.isInteger(tick) || tick < 0 || tick > 1_000_000) continue;
-    out.best[k] = { stars, tick };
+    out.best[k] = typeof rev === 'number' && Number.isInteger(rev) && rev > 1 && rev < 1000 ? { stars, tick, rev } : { stars, tick };
   }
 }
 
@@ -164,11 +165,15 @@ export class SaveStore {
    * Record a completed level. Returns {newBest, unlocked} — replays never add duplicate rewards:
    * only an improvement (more stars, or same stars faster) updates the record.
    */
-  recordWin(levelIndex: number, levelId: string, stars: number, tick: number): { newBest: boolean; unlocked: number | null } {
+  recordWin(levelIndex: number, levelId: string, stars: number, tick: number, rev = 1): { newBest: boolean; unlocked: number | null } {
     const prev = this.data.best[levelId];
     let newBest = false;
-    if (!prev || stars > prev.stars || (stars === prev.stars && tick < prev.tick)) {
-      this.data.best[levelId] = { stars, tick };
+    const rec = (st: number) => (rev > 1 ? { stars: st, tick, rev } : { stars: st, tick });
+    if (prev && (prev.rev ?? 1) !== rev) {
+      // the level was redesigned: its old time means nothing now, but stars already earned are never taken away
+      if (stars >= prev.stars) { this.data.best[levelId] = rec(stars); newBest = true; }
+    } else if (!prev || stars > prev.stars || (stars === prev.stars && tick < prev.tick)) {
+      this.data.best[levelId] = rec(stars);
       newBest = true;
     }
     let unlocked: number | null = null;

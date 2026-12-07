@@ -53,6 +53,10 @@ export interface RenderExtras {
   shake?: number;
   /** 0..1 reactor charge-up after a win */
   charge?: number;
+  /** hint step 2: predicted orb path after the suggested action (world units) */
+  hintPath?: [number, number][] | null;
+  /** 0..1 remaining reading pause before a moving level starts (1 = just opened) */
+  countdown?: number;
 }
 
 /** World position of a fan's housing (its toggle button for switch fans). */
@@ -154,7 +158,9 @@ export class Renderer {
     }
     for (const r of level.ropes) this.drawAnchor(r[1], r[2], r[0], s.ropes.includes(r[0]));
 
+    if (ex.hintPath && ex.hintPath.length > 1) this.drawHintPath(ex.hintPath, ex.time, still);
     this.drawOrb(s.px, s.py, s.vx, s.vy, ex.time, still);
+    if (ex.countdown && ex.countdown > 0) this.drawCountdown(s.px, s.py, ex.countdown);
     if (s.mode === 'bubble' && s.activeBubble >= 0) {
       this.drawBubble(s.px, s.py, level.bubbles[s.activeBubble][2], hintAction === 'pop' ? cueAlpha : 0, ex.time);
     }
@@ -623,6 +629,40 @@ export class Renderer {
     c.direction = 'ltr';
     c.fillText(id, x, y + 0.5);
     c.globalAlpha = 1;
+  }
+
+  /** Dotted preview of where the orb will go (hint step 2). Drawn faintly so the puzzle stays readable. */
+  private drawHintPath(pts: [number, number][], time: number, still: boolean): void {
+    const c = this.ctx;
+    c.save();
+    c.strokeStyle = withAlpha(COLORS.hint, 0.7);
+    c.lineWidth = 2;
+    c.setLineDash([2, 6]);
+    c.lineDashOffset = still ? 0 : -time * 24;
+    c.lineCap = 'round';
+    c.beginPath();
+    pts.forEach(([x, y], k) => (k ? c.lineTo(x, y) : c.moveTo(x, y)));
+    c.stroke();
+    const [ex, ey] = pts[pts.length - 1];
+    c.setLineDash([]);
+    c.fillStyle = withAlpha(COLORS.hint, 0.85);
+    c.beginPath();
+    c.arc(ex, ey, 3.5, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+  }
+
+  /** Reading pause before a moving level starts: a ring around the orb that closes. */
+  private drawCountdown(x: number, y: number, k: number): void {
+    const c = this.ctx;
+    c.save();
+    c.strokeStyle = withAlpha(COLORS.hint, 0.9);
+    c.lineWidth = 3;
+    c.lineCap = 'round';
+    c.beginPath();
+    c.arc(x, y, 19, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k);
+    c.stroke();
+    c.restore();
   }
 
   private drawOrb(x: number, y: number, vx: number, vy: number, time: number, still: boolean): void {

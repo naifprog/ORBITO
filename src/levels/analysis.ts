@@ -134,3 +134,34 @@ export function analyze(level: LevelData, solution: TimedAction[]): Analysis {
     score: Math.round(score * 100) / 100, breakdown,
   };
 }
+
+/** Controls a player can use in a level. */
+export function controlsOf(level: LevelData): Action[] {
+  const a: Action[] = level.ropes.map((r) => `cut:${r[0]}` as Action);
+  level.fans.forEach((f, i) => { if ((f[6] ?? 0) > 0) a.push(`fan:${i}` as Action); });
+  if (level.bubbles.length) a.push('pop');
+  return a;
+}
+
+/**
+ * A way to earn 3★ with fewer actions than the reference (which would make part of the puzzle
+ * pointless), or null. Checks every single control at every 2nd tick, and the reference minus
+ * any one action with the following actions re-timed by up to ±60 ticks.
+ */
+export function findShortcut(level: LevelData, solution: TimedAction[]): string | null {
+  const three = (ev: TimedAction[]) => { const r = replay(level, ev); return r.outcome === 'win' && r.stars === 3; };
+  const lim = level.timeLimit ?? 600;
+  if (solution.length >= 2) {
+    for (const a of controlsOf(level)) for (let t = 0; t < lim; t += 2) if (three([[t, a]])) return `single ${a}@${t}`;
+  }
+  if (solution.length >= 3) {
+    for (let k = 0; k < solution.length; k++) {
+      const rest = solution.filter((_, j) => j !== k);
+      for (let d = -60; d <= 60; d += 2) {
+        const ev = rest.map((e, j): TimedAction => (j >= k ? [Math.max(0, e[0] + d), e[1]] : e));
+        if (three(ev)) return `without ${solution[k][1]} (shift ${d})`;
+      }
+    }
+  }
+  return null;
+}

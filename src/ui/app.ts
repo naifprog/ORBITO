@@ -6,7 +6,8 @@ import { TICKS_PER_SECOND } from '../core/sim.ts';
 import type { Action, TimedAction } from '../core/types.ts';
 import { swipeRopeDistance } from '../core/geometry.ts';
 import { Driver } from '../game/driver.ts';
-import { computeHint, isStaticStart, type HintState } from '../game/hint.ts';
+import { isStaticStart, HINT_NOW_WINDOW, HINT_LEAD, type HintState } from '../game/hint.ts';
+import { planGen, type PlanResult } from '../game/planner.ts';
 import { Renderer, type FadingRope, type Particle, COLORS, fanButton, FAN_BUTTON_R } from '../game/renderer.ts';
 import { Audio, Haptics, type Sfx } from '../game/audio.ts';
 import { LEVELS, SECTORS, SECTOR_SIZE, sectorOf, levelName, sectorName, type Level } from '../levels/campaign.ts';
@@ -20,6 +21,8 @@ const MODAL_TIPS = new Set(['cut', 'bubble', 'switch']);
 
 /** Touch tolerance for rope cutting, in CSS pixels (converted to world units). */
 const CUT_TOLERANCE_PX = 14;
+/** reading pause before a level whose orb or mines move from the first moment (tap skips it) */
+const READING_PAUSE_S = 1.2;
 /** Extra radius around the orb (CSS px) that counts as tapping the bubble. */
 const POP_TOLERANCE_PX = 24;
 /** Extra radius around a switch-fan button (CSS px). */
@@ -322,7 +325,18 @@ export class GameSession {
   private raf = 0;
   private last = 0;
   private time = 0;
-  private hintOn = false;
+  /** progressive hint: 0 = off, 1 element, 2 relation (path preview), 3 move, 4 timing */
+  private hintStep = 0;
+  private get hintOn(): boolean { return this.hintStep > 0; }
+  private plan: PlanResult | null = null;
+  private planJob: Generator<void, PlanResult> | null = null;
+  private planLog = -1;
+  private planEpoch = 0;
+  private epoch = 0;
+  private hintToastShown = '';
+  /** reading pause before a moving level starts (seconds of game time; tap to skip) */
+  private readyUntil = 0;
+  private readyFrom = 0;
   private fading: FadingRope[] = [];
   private particles: Particle[] = [];
   private trail: { x: number; y: number; t: number }[] = [];
@@ -439,14 +453,43 @@ export class GameSession {
   }
 
   // ---------- flow ----------
-  start(): void {
+  /** Levels where something moves from the first moment get a short reading pause (players only). */
+  private get needsReadingPause(): boolean {
+    return !this.app.qa && (!this.staticStart || this.level.data.hazards.some((z) => (z[5] ?? 0) > 0));
+  }
+
+  /** 1 → 0 while the reading pause runs, else 0. */
+  private readyLeft(): number {
+    if (!this.readyUntil || this.driver.phase !== 'ready') return 0;
+    return Math.max(0, Math.min(1, (this.readyUntil - this.time) / (this.readyUntil - this.readyFrom)));
+  }
+
+  start(now = false): void {
     if (this.driver.phase !== 'ready' || this.app.hasOverlay) return;
     this.app.audio.unlock();
+    if (!now && this.needsReadingPause) {
+      if (!this.readyUntil) {
+        this.readyFrom = this.time;
+        this.readyUntil = this.time + READING_PAUSE_S;
+        this.el.dataset.reading = '1';
+        this.showIntro();
+      }
+      return; // the frame loop (or a tap) starts the round
+    }
+    this.readyUntil = 0;
+    delete this.el.dataset.reading;
     this.driver.start(performance.now());
     this.startBar.hidden = true;
     this.app.sfx('tap');
     this.updateSrActions();
-    // a new element's tip, else how to play — briefly, without covering the level
+    this.showIntro();
+  }
+
+  /** A new element's tip, else how to play — once per round, briefly, without covering the level. */
+  private introShown = -1;
+  private showIntro(): void {
+    if (this.introShown === this.epoch) return;
+    this.introShown = this.epoch;
     if (this.pendingTip) this.showTipBanner();
     else if (!this.app.qa && !this.hintOn) this.showToast(this.howto, 2600);
   }
@@ -496,8 +539,10 @@ export class GameSession {
     this.startBar.hidden = !this.app.qa;
     this.updateCounter();
     this.updateSrActions();
+    this.epoch++;
+    this.hintToastShown = '';
+    this.readyUntil = 0;
     if (!this.app.qa) this.start();
-    if (this.hintOn) this.showHintToast();
   }
 
   private showPause(): void {
@@ -519,7 +564,7 @@ export class GameSession {
     const fast = this.app.speed > 1;
     if (s.outcome === 'win') {
       // Progress is committed immediately; the overlay below is presentation only.
-      const rec = this.app.store.recordWin(this.index, this.level.id, stars, s.endTick);
+      const rec = this.app.store.recordWin(this.index, this.level.id, stars, s.endTick, this.level.rev ?? 1);
       this.app.sfx('win', [20, 40, 30]);
       if (rec.unlocked) this.app.sfx('unlock');
       this.chargeAt = this.time;
@@ -575,29 +620,89 @@ export class GameSession {
   }
 
   // ---------- hints ----------
-  private hintState(): HintState | null {
-    if (!this.hintOn) return null;
-    const s = this.driver.sim.state;
-    return computeHint(this.level.solution, this.driver.log, s.tick, this.staticStart);
+  /** Plan is stale when the player acted, the level restarted, or the planned moment has passed. */
+  private planStale(): boolean {
+    if (this.planLog !== this.driver.log.length || this.planEpoch !== this.epoch) return true;
+    const p = this.plan;
+    return !!p && p.kind === 'plan' && p.plan.length > 0 && this.driver.sim.state.tick > p.plan[0][0] + HINT_NOW_WINDOW * 2;
   }
 
+  /** Advance the planner within a small time budget per frame, so the game never stutters. */
+  private stepPlanner(budgetMs = 6): void {
+    if (!this.hintOn || this.driver.phase === 'ended') return;
+    if (!this.planJob && this.planStale()) {
+      this.planJob = planGen(this.driver.sim, this.level.solution, this.driver.log);
+      this.planLog = this.driver.log.length;
+      this.planEpoch = this.epoch;
+      this.plan = null;
+    }
+    if (!this.planJob) return;
+    const t0 = performance.now();
+    do {
+      const r = this.planJob.next();
+      if (r.done) { this.plan = r.value; this.planJob = null; this.showHintToast(); return; }
+    } while (performance.now() - t0 < budgetMs);
+  }
+
+  /** Is the timing of the next planned action important (not free for a second or more)? */
+  private get planTimed(): boolean {
+    const p = this.plan;
+    return !!p && p.kind === 'plan' && p.slack < 60;
+  }
+
+  private hintState(): HintState | null {
+    const p = this.plan;
+    if (!this.hintOn || !p || p.kind !== 'plan' || !p.plan.length) return null;
+    const [at, action] = p.plan[0];
+    if (this.hintStep < 4 || !this.planTimed) return { action, cue: 'none', intensity: 0 };
+    const d = at - this.driver.sim.state.tick;
+    if (Math.abs(d) <= HINT_NOW_WINDOW) return { action, cue: 'now', intensity: 1 };
+    if (d > 0 && d <= HINT_LEAD) return { action, cue: 'soon', intensity: 1 - (d - HINT_NOW_WINDOW) / (HINT_LEAD - HINT_NOW_WINDOW) };
+    return { action, cue: 'none', intensity: 0 };
+  }
+
+  private hintPath(): [number, number][] | null {
+    const p = this.plan;
+    return this.hintStep >= 2 && p && p.kind === 'plan' ? p.path : null;
+  }
+
+  /** Each press reveals one more step; a press after the last step turns the hint off. Hints never cost stars. */
   toggleHint(): void {
-    this.hintOn = !this.hintOn;
+    this.hintStep = this.hintStep >= 4 ? 0 : this.hintStep + 1;
     this.el.classList.toggle('hint-on', this.hintOn);
-    if (this.hintOn) this.showHintToast();
-    else this.showToast('');
+    this.el.dataset.hintStep = String(this.hintStep);
+    this.hintToastShown = '';
+    if (!this.hintOn) { this.showToast(''); return; }
+    if (this.hintStep === 1) { this.planLog = -1; this.planJob = null; }
+    this.stepPlanner(40);
+    if (!this.planJob) this.showHintToast();
+    else this.showToast(t('game.hint.thinking'));
+  }
+
+  private hintKey(): StringKey {
+    const p = this.plan;
+    if (!p || p.kind === 'none') return 'game.hint.none';
+    if (p.kind === 'lost') return 'game.hint.lost';
+    if (!p.plan.length) return 'game.hint.wait';
+    const a = p.plan[0][1];
+    const kind = a === 'pop' ? 'pop' : a.startsWith('fan:') ? 'fan' : 'cut';
+    switch (this.hintStep) {
+      case 1: return `game.hint.s1.${kind}` as StringKey;
+      case 2: return `game.hint.s2.${p.meets ?? 'win'}` as StringKey;
+      case 3: return `game.hint.s3.${kind}` as StringKey;
+      default: return this.planTimed ? `game.hint.s4.${kind}` as StringKey : 'game.hint.s4.free';
+    }
   }
 
   private showHintToast(): void {
-    const hs = this.hintState();
-    if (!hs || !hs.action) { this.showToast(t('game.hint.none'), 2500); return; }
-    const sol = this.level.solution;
-    const idx = sol.findIndex(([, a]) => a === hs.action);
-    const timed = idx > 0 || (idx === 0 && !this.staticStart);
-    const key: StringKey = hs.action === 'pop' ? 'game.hint.pop'
-      : hs.action.startsWith('fan:') ? (timed ? 'game.hint.fan' : 'game.hint.fanNow')
-        : timed ? 'game.hint.cutTimed' : 'game.hint.cut';
-    this.showToast(t(key), 3000);
+    if (!this.hintOn || this.planJob) return;
+    const key = this.hintKey();
+    const no3 = this.plan?.kind === 'plan' && this.plan.stars < 3 ? ` ${t('game.hint.no3')}` : '';
+    const msg = t(key) + no3;
+    if (msg === this.hintToastShown) return;
+    this.hintToastShown = msg;
+    this.showToast(msg, 3500);
+    this.toast.dataset.hint = key;
   }
 
   private showTipBanner(): void {
@@ -610,6 +715,7 @@ export class GameSession {
 
   private showToast(msg: string, ms = 0): void {
     delete this.toast.dataset.tip;
+    delete this.toast.dataset.hint;
     clearTimeout(this.toastTimer);
     this.toast.replaceChildren(msg ? h('span', {}, msg) : '');
     if (ms) this.toastTimer = window.setTimeout(() => this.toast.replaceChildren(), ms);
@@ -627,6 +733,7 @@ export class GameSession {
     this.canvas.setPointerCapture?.(e.pointerId);
     this.gesture = { id: e.pointerId, last: p, cut: false };
     this.trail = [{ ...p, t: this.time }];
+    if (this.driver.phase === 'ready' && this.readyUntil) { this.start(true); this.gesture.cut = true; return; }
     if (this.driver.phase === 'ready') {
       this.startBtn.classList.remove('nudge');
       void this.startBtn.offsetWidth;
@@ -684,7 +791,6 @@ export class GameSession {
       const r = this.level.data.ropes.find((x) => x[0] === action.slice(4))!;
       this.fading.push({ ax: r[1], ay: r[2], bx: s.px, by: s.py, born: this.time, id: r[0] });
     }
-    if (this.hintOn) window.setTimeout(() => { if (this.hintOn && !this.destroyed) this.showHintToast(); }, 50);
     return true;
   }
 
@@ -699,6 +805,7 @@ export class GameSession {
     const dt = Math.min(0.25, Math.max(0, (now - this.last) / 1000));
     this.last = now;
     this.time += dt;
+    if (this.readyUntil && this.time >= this.readyUntil && this.driver.phase === 'ready') this.start(true);
     const events = this.driver.advance(dt, now);
     let refresh = false;
     for (const ev of events) {
@@ -727,6 +834,7 @@ export class GameSession {
     }
     if (refresh) this.updateSrActions();
     if (this.driver.phase === 'ended') this.onEnded();
+    else this.stepPlanner();
     this.particles = this.particles.filter((p) => this.time - p.born < p.life);
     this.fading = this.fading.filter((f) => this.time - f.born < 0.5);
     this.render();
@@ -740,6 +848,8 @@ export class GameSession {
     this.renderer.draw(this.level.data, s, {
       time: this.time,
       hint: this.hintState(),
+      hintPath: this.hintPath(),
+      countdown: this.readyLeft(),
       fading: this.fading,
       particles: still ? [] : this.particles,
       reducedMotion: still,

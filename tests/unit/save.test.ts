@@ -173,4 +173,23 @@ describe('save recovery', () => {
     kv.setItem(SAVE_KEY, '42');
     expect(new SaveStore(kv, IDS).data.best.O01).toEqual({ stars: 3, tick: 108 });
   });
+
+  it('a redesigned level (new rev) keeps earned stars; the old time no longer blocks a new record', () => {
+    const kv = new Mem();
+    const st = new SaveStore(kv, IDS);
+    st.recordWin(0, 'O01', 3, 100); // rev 1 record, very fast
+    // rev 2: a slower 3★ is a new best on the new design
+    expect(st.recordWin(0, 'O01', 3, 180, 2).newBest).toBe(true);
+    expect(st.data.best.O01).toEqual({ stars: 3, tick: 180, rev: 2 });
+    // fewer stars on the new design never lower the record
+    expect(st.recordWin(0, 'O01', 1, 90, 2).newBest).toBe(false);
+    expect(st.data.best.O01.stars).toBe(3);
+    // the rev survives a reload; junk revs are dropped
+    expect(new SaveStore(kv, IDS).data.best.O01).toEqual({ stars: 3, tick: 180, rev: 2 });
+    expect(sanitize({ version: 2, highestUnlocked: 1, best: { O01: { stars: 2, tick: 5, rev: 'x' } } }, IDS).best.O01).toEqual({ stars: 2, tick: 5 });
+    // an old record with 3★ is kept when the new design is only won with 2★
+    st.recordWin(1, 'O02', 3, 120);
+    expect(st.recordWin(1, 'O02', 2, 110, 2).newBest).toBe(false);
+    expect(st.data.best.O02).toEqual({ stars: 3, tick: 120 });
+  });
 });

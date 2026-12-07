@@ -17,7 +17,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { replay, BALL_R } from '../../src/core/sim.ts';
 import type { Hazard, LevelData, TimedAction } from '../../src/core/types.ts';
-import { analyze, type Analysis } from '../../src/levels/analysis.ts';
+import { analyze, findShortcut, type Analysis } from '../../src/levels/analysis.ts';
 import { SPECS, type Spec } from './specs.ts';
 import { GROUP, targetScore } from './curve.ts';
 import { genSpec, type GenOpts, type Mech } from './gen.ts';
@@ -32,6 +32,12 @@ function rng(seed: string): () => number {
 }
 
 export interface Built { spec: Spec; data: LevelData; solution: TimedAction[]; analysis: Analysis; target: number }
+
+/**
+ * v0.3 quality rules, used by tools/levelgen/patch.ts: reject designs where fewer actions than the
+ * reference earn 3★ (a pointless control). Off for a plain rebuild so v0.2 output stays reproducible.
+ */
+export const STRICT = { noShortcut: false, floors: null as null | ((g: number, boss: boolean) => [win: number, three: number]) };
 
 function goalCandidates(spec: Spec, P: P[], lastAct: number, data: LevelData): number[] {
   const after = lastAct + 10;
@@ -145,7 +151,9 @@ export function buildOne(spec: Spec, index: number): Built {
       if (a.tightestWin < (spec.minWindow ?? 12) || a.tightest3 < (spec.min3 ?? 8)) { why('window too tight'); if (process.env.LG_DEBUG) console.log('tight', a.windows.map((w) => `${w.action}:${w.win ? w.win[1] - w.win[0] + 1 : 0}/${w.three ? w.three[1] - w.three[0] + 1 : 0}${w.timed ? '' : '~'}`).join(' ')); return; }
       if (replay(d, []).outcome === 'win') { why('wins idle'); return; }
       const err = Math.abs(a.score - target);
-      if (!best || err < best.err - 1e-9) best = { d, a, err, sol };
+      if (best && err >= best.err - 1e-9) return;
+      if (STRICT.noShortcut && findShortcut(d, sol)) { why('shortcut'); return; }
+      best = { d, a, err, sol };
     };
 
     if (spec.stars) {
@@ -186,7 +194,7 @@ function line(b: Built, i: number): string {
 }
 
 /** Palettes for generated designs, per sector (0-based). Sectors 1–5 are mostly authored. */
-const PALETTE: Mech[][] = [
+export const PALETTE: Mech[][] = [
   ['fan', 'platform', 'portal', 'hazard'],
   ['fan', 'bubble', 'platform', 'portal'],
   ['fan', 'switch', 'bubble', 'platform'],
@@ -199,7 +207,7 @@ const PALETTE: Mech[][] = [
   ['fan', 'switch', 'bubble', 'portal', 'platform', 'crystal', 'mine', 'hazard'],
 ];
 
-function mechsOfSpec(s: Spec): Mech[] {
+export function mechsOfSpec(s: Spec): Mech[] {
   const m = new Set<Mech>();
   for (const f of s.layout.fans ?? []) m.add((f[6] ?? 0) > 0 ? 'switch' : 'fan');
   for (const st of s.script ?? []) if ('put' in st) m.add(st.put); else if ('fan' in st) m.add('switch');
@@ -217,18 +225,18 @@ function genOpts(g: number, mechs: Mech[], boss: boolean, ropes?: number, requir
 
 const tol = (t: number) => Math.max(0.7, 0.1 * t);
 /** Fairness floor per group: the narrowest timing window (ticks at 120 Hz) to win / to earn 3★. */
-const windows = (g: number): [win: number, three: number] => (g < 4 ? [30, 20] : g < 8 ? [24, 16] : g < 14 ? [20, 13] : [16, 11]);
+export const windows = (g: number): [win: number, three: number] => (g < 4 ? [30, 20] : g < 8 ? [24, 16] : g < 14 ? [20, 13] : [16, 11]);
 /** The mechanic each sector is about: generated levels there always use it. */
-const KEY: (Mech | null)[] = [null, 'fan', 'switch', 'crystal', 'mine', 'portal', 'switch', 'bubble', 'mine', null];
+export const KEY: (Mech | null)[] = [null, 'fan', 'switch', 'crystal', 'mine', 'portal', 'switch', 'bubble', 'mine', null];
 
 /** Best generated design for a slot: closest to `target` (never below `min`). */
-function generate(slot: number, id: string, name: [string, string], mechs: Mech[], boss: boolean, target: number, max: number, ropes?: number, require: Mech[] = [], attempt = 0): Built | null {
+export function generate(slot: number, id: string, name: [string, string], mechs: Mech[], boss: boolean, target: number, max: number, ropes?: number, require: Mech[] = [], attempt = 0): Built | null {
   const g = Math.floor(slot / GROUP);
   let best: Built | null = null;
   const errOf = (b: Built) => Math.abs(b.analysis.score - target) + (b.analysis.score > max ? 100 : 0);
   for (let k = 0; k < (boss ? 220 : 140); k++) {
     const spec = genSpec(id, name, attempt ? `${id}/r${attempt}/${k}` : `${id}/${k}`, genOpts(g, mechs, boss, ropes, require), boss);
-    [spec.minWindow, spec.min3] = windows(g);
+    [spec.minWindow, spec.min3] = STRICT.floors ? STRICT.floors(g, boss) : windows(g);
     try {
       const b = buildOne(spec, slot);
       if (!best || errOf(b) < errOf(best)) best = b;

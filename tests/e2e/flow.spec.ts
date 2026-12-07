@@ -254,12 +254,59 @@ test('the free hint highlights without changing the result', async ({ page }) =>
   const done = trackErrors(page);
   await page.goto('/?qa&notips');
   await page.evaluate(() => { const o = (window as any).__orbito; o.open(4); o.schedule(o.levels[4].solution); });
+  // progressive: element → relation (path) → move → timing, each press one step
   await page.getByTestId('btn-hint').click();
-  await expect(page.getByTestId('toast')).toHaveText('اقطع الحبل المضيء عند الوميض');
+  await expect(page.getByTestId('toast')).toHaveText('١/٤ · انظر إلى الحبل المضيء');
+  await page.getByTestId('btn-hint').click();
+  await expect(page.getByTestId('toast')).toHaveAttribute('data-hint', /^game\.hint\.s2\./);
+  await page.getByTestId('btn-hint').click();
+  await expect(page.getByTestId('toast')).toHaveText('٣/٤ · اسحب إصبعك عبر الحبل المضيء لقطعه');
+  await page.getByTestId('btn-hint').click();
+  await expect(page.getByTestId('toast')).toHaveText('٤/٤ · اقطع عند الوميض');
+  await expect(page.getByTestId('game')).toHaveAttribute('data-hint-step', '4');
   await page.getByTestId('btn-start').click();
   await expect(page.getByTestId('win')).toHaveAttribute('data-tick', '109', { timeout: 10_000 });
   await expect(page.getByTestId('win')).toHaveAttribute('data-stars', '3');
   done();
+});
+
+test('a fifth press turns the hint off; the hint never costs stars', async ({ page }) => {
+  await page.goto('/?qa&notips');
+  await page.evaluate(() => { const o = (window as any).__orbito; o.open(0); o.schedule(o.levels[0].solution); });
+  for (let i = 0; i < 5; i++) await page.getByTestId('btn-hint').click();
+  await expect(page.getByTestId('game')).toHaveAttribute('data-hint-step', '0');
+  await expect(page.getByTestId('game')).not.toHaveClass(/hint-on/);
+  await page.getByTestId('btn-hint').click();
+  await page.getByTestId('btn-start').click();
+  await expect(page.getByTestId('win')).toHaveAttribute('data-stars', '3', { timeout: 10_000 });
+});
+
+test('a moving level opens with a short reading pause that a tap skips', async ({ page }, info) => {
+  await freshStart(page);
+  await page.evaluate(() => localStorage.setItem('orbito.save.v2', JSON.stringify({ version: 2, highestUnlocked: 5, best: {}, tips: ['cut', 'bubble', 'switch', 'fan', 'portal', 'platform', 'crystal', 'mine', 'hazard', 'challenge'], settings: { locale: 'ar', sound: false, haptics: false, motion: true } })));
+  await page.reload();
+  await page.getByTestId('btn-levels').click();
+  await page.getByTestId('level-5').click();
+  const game = page.getByTestId('game');
+  await expect(game).toHaveAttribute('data-reading', '1');
+  await expect(game).toHaveAttribute('data-phase', 'ready');
+  await expect(game).toHaveAttribute('data-tick', '0');
+  await expect(game).toHaveAttribute('data-phase', 'running', { timeout: 3000 }); // starts on its own
+  await page.getByTestId('btn-pause').click();
+  await page.getByTestId('btn-pause-restart').click();
+  await expect(game).toHaveAttribute('data-phase', 'ready');
+  const box = (await page.getByTestId('canvas').boundingBox())!;
+  if (info.project.use.hasTouch) await page.touchscreen.tap(box.x + 20, box.y + box.height - 20);
+  else await page.mouse.click(box.x + 20, box.y + box.height - 20);
+  await expect(game).toHaveAttribute('data-phase', 'running', { timeout: 500 });
+});
+
+test('a static level starts at once (no pause where nothing moves)', async ({ page }) => {
+  await freshStart(page);
+  await page.getByTestId('btn-continue').click();
+  await dismissTip(page);
+  await expect(page.getByTestId('game')).toHaveAttribute('data-phase', 'running');
+  await expect(page.getByTestId('game')).not.toHaveAttribute('data-reading', '1');
 });
 
 test('a progress write from another tab is not overwritten when this tab closes', async ({ page }) => {

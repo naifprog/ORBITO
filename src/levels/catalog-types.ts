@@ -5,6 +5,8 @@ export interface CatalogEntry {
   id: string;
   /** 1-based position in the campaign. */
   n: number;
+  /** Design revision: bumped when a level is redesigned, so saved best times from the old design are not compared with the new one. */
+  rev?: number;
   name: [ar: string, en: string];
   /** The clearly-harder "challenge" level of its group of five. */
   boss: boolean;

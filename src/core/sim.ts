@@ -109,6 +109,18 @@ export class Simulation {
     this.updateRopeMode();
   }
 
+  /** Independent copy of the current state (for look-ahead such as the hint planner). */
+  clone(): Simulation {
+    const c = new Simulation(this.level);
+    const s = this.state;
+    c.state = {
+      ...s, ropes: [...s.ropes], bubbleUsed: [...s.bubbleUsed], portalUsed: [...s.portalUsed], fanOn: [...s.fanOn],
+      platformBroken: [...s.platformBroken], starsCollected: [...s.starsCollected], mechanicsUsed: new Set(s.mechanicsUsed),
+    };
+    c.pending = [...this.pending];
+    return c;
+  }
+
   get starCount(): number {
     return this.state.starsCollected.filter(Boolean).length;
   }
