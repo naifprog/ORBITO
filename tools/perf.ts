@@ -44,4 +44,27 @@ for (const rate of [1, 4]) {
   console.log(`${HINT ? '[hint on] ' : ''}CPU ×${rate}: home ready ${loads.join(' / ')} ms (incl. navigation)\n  ${out.join('\n  ')}`);
   await ctx.close();
 }
+// Soak: open, play and leave 40 levels; the heap after a forced GC must return near its start.
+if (process.argv.includes('--soak')) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  const cdp = await ctx.newCDPSession(page);
+  await page.goto(`${url}?qa&notips&speed=4`);
+  const heap = async () => { await cdp.send('HeapProfiler.collectGarbage'); return ((await cdp.send('Runtime.getHeapUsage')) as { usedSize: number }).usedSize / 1048576; };
+  await page.evaluate(() => (window as unknown as { __orbito: O }).__orbito.open(0));
+  const h0 = await heap();
+  const N = Number(process.env.SOAK ?? 40);
+  for (let k = 0; k < N; k++) {
+    const i = (k * 37) % 100;
+    await page.evaluate((i) => { const o = (window as unknown as { __orbito: O }).__orbito; o.open(i); o.schedule(o.levels[i].solution); }, i);
+    if (k % 2) for (let j = 0; j < 4; j++) await page.getByTestId('btn-hint').click();
+    await page.getByTestId('btn-start').click();
+    await page.waitForTimeout(400);
+  }
+  await page.evaluate(() => (window as unknown as { __orbito: O }).__orbito.open(0));
+  await page.waitForTimeout(500);
+  const h1 = await heap();
+  console.log(`soak: ${N} levels opened/played/left — heap after GC ${h0.toFixed(1)} MB → ${h1.toFixed(1)} MB (${h1 - h0 >= 0 ? '+' : ''}${(h1 - h0).toFixed(1)} MB), DOM nodes ${await page.evaluate(() => document.getElementsByTagName('*').length)}`);
+  await ctx.close();
+}
 await browser.close();

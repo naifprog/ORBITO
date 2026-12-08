@@ -370,6 +370,9 @@ export class App {
   }
 
   private openSession(index: number): void {
+    // level → level ("Next", QA): stop the old round's loop and timers before the new one starts
+    this.game?.destroy();
+    this.game = null;
     const session = new GameSession(this, index);
     this.mount('game', session.el);
     this.game = session;
@@ -485,8 +488,12 @@ export class GameSession {
     else if (this.app.qa && this.pendingTip) this.showTipBanner();
   }
 
+  /** frames rendered (tests: a closed level must stop drawing) */
+  frames = 0;
+
   destroy(): void {
     this.destroyed = true;
+    this.planJob = null;
     cancelAnimationFrame(this.raf);
     this.ro?.disconnect();
     clearTimeout(this.toastTimer);
@@ -889,6 +896,7 @@ export class GameSession {
   // ---------- loop ----------
   private frame = (now: number): void => {
     if (this.destroyed) return;
+    this.frames++;
     const dt = Math.min(0.25, Math.max(0, (now - this.last) / 1000));
     this.last = now;
     this.time += dt;

@@ -382,6 +382,24 @@ test('hardware back (Android): pauses a round, resumes from the dialog, steps ba
   expect(await back()).toBe(false); // home: the native shell minimises the app
 });
 
+test('"Next" stops the previous level: no background loop, no stale dialog over the new level', async ({ page }) => {
+  await page.goto('/?qa&notips&speed=4');
+  await page.evaluate(() => { const o = (window as any).__orbito; o.open(0); o.schedule(o.levels[0].solution); (window as any).__first = o.app.game; });
+  await page.getByTestId('btn-start').click();
+  await page.getByTestId('btn-next').click({ timeout: 10_000 });
+  await expect(page.getByTestId('game')).toHaveAttribute('data-level', 'O02');
+  const f0 = await page.evaluate(() => (window as any).__first.frames);
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => (window as any).__first.frames)).toBe(f0); // the old loop is stopped
+  // a level left while its win dialog was pending never shows that dialog over the next one
+  await page.evaluate(() => { const o = (window as any).__orbito; o.open(0); o.schedule([[0, 'cut:A']]); });
+  await page.getByTestId('btn-start').click();
+  await page.evaluate(() => (window as any).__orbito.open(2));
+  await page.waitForTimeout(1500);
+  await expect(page.getByTestId('win')).toHaveCount(0);
+  await expect(page.getByTestId('game')).toHaveAttribute('data-level', 'O06');
+});
+
 test('a progress write from another tab is not overwritten when this tab closes', async ({ page }) => {
   await freshStart(page);
   await page.evaluate(() => localStorage.setItem('orbito.save.v2', JSON.stringify({ version: 2, highestUnlocked: 3, best: { O01: { stars: 3, tick: 108 }, O02: { stars: 3, tick: 127 } }, tips: [], settings: { locale: 'ar', sound: true, haptics: true, motion: true } })));
