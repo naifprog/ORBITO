@@ -110,8 +110,8 @@ button svg { width: 22px; height: 22px; display: block; }
 .name-ar { margin: 0; font-size: 22px; font-weight: 700; color: var(--ink-soft); letter-spacing: 1px; }
 .tagline { margin: 2px 0 0; color: var(--ink-soft); font-size: 15px; }
 .home .menu { display: flex; flex-direction: column; gap: 12px; width: min(84vw, 320px); position: relative; }
-.home .menu-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.home .menu-row button { min-height: 56px; flex-direction: column; gap: 2px; font-size: 15px; }
+.home .menu-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.home .menu-row button { min-height: 56px; flex-direction: column; gap: 2px; font-size: 14px; padding-inline: 6px; }
 button.big { min-height: 66px; font-size: 22px; border-radius: 20px; flex-wrap: wrap; column-gap: 10px; }
 button.big small { flex-basis: 100%; font-size: 12px; font-weight: 600; opacity: 0.85; margin-top: -4px; }
 button.big svg { width: 24px; height: 24px; }
@@ -275,3 +275,10 @@ html.still *, html.still *::before, html.still *::after { animation: none !impor
 .ach-n { font-variant-numeric: tabular-nums; font-size: .8rem; opacity: .85; }
 .ach-line { display: flex; align-items: center; justify-content: center; gap: 6px; color: #FFD36E; margin: 4px 0; }
 .ach-line svg { width: 18px; height: 18px; }
+
+/* Tablets: scale the interface up (the play canvas already scales itself). */
+@media (min-width: 720px) and (min-height: 900px) {
+  .screen:not(.game) { zoom: 1.25; }
+  .game .hud, .overlay > .dialog, .game .toast, .game .startbar { zoom: 1.25; }
+  .hud .title b { line-height: 1.8; } /* room for Arabic ascenders at this scale */
+}
