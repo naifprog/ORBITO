@@ -24,10 +24,12 @@ for (const rate of [1, 4]) {
     loads.push(Date.now() - t0);
   }
   const out: string[] = [];
+  const HINT = process.argv.includes('--hint'); // also measure with the progressive hint planner running
   for (const id of ['L045', 'L075', 'L095', 'L100']) {
     await page.goto(`${url}?qa&notips`);
     const i = await page.evaluate((id) => (window as unknown as { __orbito: O }).__orbito.levels.findIndex((l) => l.id === id), id);
     await page.evaluate((i) => { const o = (window as unknown as { __orbito: O }).__orbito; o.open(i); o.schedule(o.levels[i].solution); }, i);
+    if (HINT) for (let k = 0; k < 4; k++) await page.getByTestId('btn-hint').click();
     await page.getByTestId('btn-start').click();
     const frames = await page.evaluate(() => new Promise<number[]>((done) => {
       const ts: number[] = [];
@@ -36,9 +38,10 @@ for (const rate of [1, 4]) {
     }));
     const d = frames.slice(1).map((t, k) => t - frames[k]).sort((a, b) => a - b);
     const avg = (frames[frames.length - 1] - frames[0]) / (frames.length - 1);
-    out.push(`${id}: ${(1000 / avg).toFixed(1)} fps avg, p95 frame ${d[Math.floor(d.length * 0.95)].toFixed(1)} ms, worst ${d[d.length - 1].toFixed(1)} ms`);
+    const heap = (await cdp.send('Runtime.getHeapUsage')) as { usedSize: number };
+    out.push(`${id}: heap ${(heap.usedSize / 1048576).toFixed(1)} MB, ${(1000 / avg).toFixed(1)} fps avg, p95 frame ${d[Math.floor(d.length * 0.95)].toFixed(1)} ms, worst ${d[d.length - 1].toFixed(1)} ms`);
   }
-  console.log(`CPU ×${rate}: home ready ${loads.join(' / ')} ms (incl. navigation)\n  ${out.join('\n  ')}`);
+  console.log(`${HINT ? '[hint on] ' : ''}CPU ×${rate}: home ready ${loads.join(' / ')} ms (incl. navigation)\n  ${out.join('\n  ')}`);
   await ctx.close();
 }
 await browser.close();

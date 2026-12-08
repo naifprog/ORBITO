@@ -74,7 +74,7 @@ function rebuild(n: number): CatalogEntry {
     : [...new Set([...(spec ? mechsOfSpec(spec) : []), ...PALETTE[sector]])];
   const require: Mech[] = finale ? ['switch', 'bubble', 'crystal', 'mine'] : KEY[sector] && mechs.includes(KEY[sector]!) ? [KEY[sector]!] : [];
   for (let attempt = 1; attempt <= 6; attempt++) {
-    const b = generate(idx, cur.id, cur.name, mechs, cur.boss, target + (cur.boss ? (attempt - 1) * 0.5 : 0), max, cur.data.ropes.length, require, attempt + 10);
+    const b = generate(idx, cur.id, cur.name, mechs, cur.boss, target + (cur.boss || o ? (attempt - 1) * 0.5 : 0), max, cur.data.ropes.length, require, attempt + 10);
     if (b && ok(b)) { console.error(`#${n} generated (attempt ${attempt}) ${b.analysis.score}`); return toEntry(b, cur); }
     console.error(`#${n} attempt ${attempt}: ${b ? `score ${b.analysis.score} (need ${min.toFixed(2)}–${max.toFixed(2)})` : 'no design'}`);
   }

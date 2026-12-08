@@ -103,6 +103,28 @@ export class App {
     else if (this.screen !== 'home') this.showHome();
   }
 
+  /**
+   * Hardware back (Android). Open dialog: its safe choice (resume, "no", OK, back to the levels).
+   * In a round: the pause menu, so a stray press never loses progress. Returns false on home.
+   */
+  nativeBack(): boolean {
+    if (this.overlay) {
+      for (const id of ['confirm-no', 'btn-resume', 'tip-ok', 'btn-win-levels', 'btn-fail-levels', 'btn-complete-home']) {
+        const b = this.overlay.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`);
+        if (b) { b.click(); return true; }
+      }
+      this.closeOverlay();
+      return true;
+    }
+    if (this.screen === 'game' && this.game) {
+      if (this.game.driver.phase === 'running' || this.game.driver.phase === 'paused') this.game.pause();
+      else this.showLevels(this.game.index);
+      return true;
+    }
+    if (this.screen !== 'home') { this.showHome(); return true; }
+    return false;
+  }
+
   private mount(screen: Screen, el: HTMLElement): void {
     if (this.screen === 'game' && screen !== 'game') { this.game?.destroy(); this.game = null; }
     this.closeOverlay();

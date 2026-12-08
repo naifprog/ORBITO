@@ -24,6 +24,9 @@
     "node": ">=22.18"
   },
   "devDependencies": {
+    "@capacitor/android": "9.1.1",
+    "@capacitor/cli": "9.1.1",
+    "@capacitor/ios": "9.1.1",
     "@fontsource/noto-sans-arabic": "5.3.0",
     "@playwright/test": "1.63.0",
     "@types/node": "26.6.11",
@@ -31,5 +34,15 @@
     "vite": "8.4.1",
     "vite-plugin-singlefile": "2.3.4",
     "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "@capacitor/app": "9.0.2",
+    "@capacitor/core": "9.1.1",
+    "@capacitor/haptics": "9.0.0",
+    "@capacitor/splash-screen": "9.0.2",
+    "@capacitor/status-bar": "9.0.2"
+  },
+  "overrides": {
+    "tar": "8.1.5"
   }
 }

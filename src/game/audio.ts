@@ -2,6 +2,7 @@
  * Original sound effects synthesised at runtime with the Web Audio API (no audio files,
  * no network, no background music). Created lazily on the first user gesture.
  */
+import { nativeBuzz } from '../platform/native.ts';
 export type Sfx = 'cut' | 'star' | 'bounce' | 'bubble' | 'pop' | 'portal' | 'win' | 'fail' | 'tap' | 'shatter' | 'switchOn' | 'switchOff' | 'unlock';
 
 export class Audio {
@@ -84,6 +85,7 @@ export class Haptics {
   enabled = true;
   buzz(ms: number | number[]): void {
     if (!this.enabled) return;
+    if (nativeBuzz(ms)) return;
     try { (navigator as Navigator & { vibrate?: (p: number | number[]) => boolean }).vibrate?.(ms); } catch { /* unsupported */ }
   }
 }

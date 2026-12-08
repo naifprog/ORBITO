@@ -361,6 +361,27 @@ test('the orb look is cosmetic: same solution, same tick and stars with any skin
   expect(await run()).toEqual(a);
 });
 
+test('hardware back (Android): pauses a round, resumes from the dialog, steps back to home, then lets the app leave', async ({ page }) => {
+  await page.goto('/?qa&notips');
+  const back = () => page.evaluate(() => (window as any).__orbito.back());
+  await page.evaluate(() => { const o = (window as any).__orbito; o.open(4); });
+  await page.getByTestId('btn-start').click();
+  await expect(page.getByTestId('game')).toHaveAttribute('data-phase', 'running');
+  expect(await back()).toBe(true);
+  await expect(page.getByTestId('pause')).toBeVisible();
+  const tick = await page.getByTestId('game').getAttribute('data-tick');
+  expect(await back()).toBe(true); // closes the pause menu by resuming
+  await expect(page.getByTestId('pause')).toHaveCount(0);
+  await expect(page.getByTestId('game')).toHaveAttribute('data-phase', 'running');
+  expect(Number(await page.getByTestId('game').getAttribute('data-tick'))).toBeGreaterThanOrEqual(Number(tick));
+  await page.getByTestId('btn-pause').click();
+  await page.getByTestId('btn-exit').click(); // no own action yet: leaves without a confirm
+  await expect(page.getByTestId('levels')).toBeVisible();
+  expect(await back()).toBe(true);
+  await expect(page.getByTestId('home')).toBeVisible();
+  expect(await back()).toBe(false); // home: the native shell minimises the app
+});
+
 test('a progress write from another tab is not overwritten when this tab closes', async ({ page }) => {
   await freshStart(page);
   await page.evaluate(() => localStorage.setItem('orbito.save.v2', JSON.stringify({ version: 2, highestUnlocked: 3, best: { O01: { stars: 3, tick: 108 }, O02: { stars: 3, tick: 127 } }, tips: [], settings: { locale: 'ar', sound: true, haptics: true, motion: true } })));
