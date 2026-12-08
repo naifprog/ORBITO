@@ -1,9 +1,9 @@
 {
   "name": "orbito",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
-  "description": "Orbito — deterministic rope & mechanism puzzle game: 100 levels, offline single-file build (v0.2)",
+  "description": "Orbito — deterministic rope & mechanism puzzle game: 100 levels, offline single-file build (v0.3)",
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",

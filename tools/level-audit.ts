@@ -120,7 +120,7 @@ export function report(rows: LevelAudit[], before: LevelAudit[] | null): string 
   const bad = (rs: LevelAudit[]) => rs.filter((r) => { const d = defects(r); return d.shortcut || d.floor || d.similar; }).length;
   const groups = Array.from({ length: 20 }, (_, g) => rows.slice(g * 5, g * 5 + 5));
   const mean = (g: LevelAudit[]) => g.reduce((a, r) => a + r.score, 0) / g.length;
-  const changed = before ? rows.filter((r, i) => before[i] && (before[i].score !== r.score || before[i].actions !== r.actions)).map((r) => r.n) : [];
+  const changed = LEVELS.filter((l) => (l.rev ?? 1) > 1).map((l) => l.n);
   const L: string[] = [];
   L.push('# تدقيق المراحل المئة — ORBITO v0.3', '');
   L.push('> مولَّد بـ `node tools/level-audit.ts --md docs/LEVEL_AUDIT.md --before <audit-v0.2.json>` من المحاكاة الحتمية نفسها التي تشغّل اللعبة. كل رقم هنا قابل لإعادة الإنتاج. هذا تقييم آلي موضوعي؛ لم يُجرَ اختبار بشري.', '');

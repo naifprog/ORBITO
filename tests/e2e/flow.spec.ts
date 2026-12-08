@@ -400,6 +400,26 @@ test('"Next" stops the previous level: no background loop, no stale dialog over 
   await expect(page.getByTestId('game')).toHaveAttribute('data-level', 'O06');
 });
 
+test('large tablet (1024×1366): every screen and the game fit, nothing clipped, win dialog not dimmed', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 1366 });
+  await freshStart(page);
+  await assertLayout(page);
+  for (const id of ['btn-levels', 'btn-collection', 'btn-settings']) {
+    await page.getByTestId(id).click();
+    await assertLayout(page);
+    await page.getByTestId('btn-back').click();
+  }
+  await page.goto('/?qa&notips&speed=4');
+  await page.evaluate(() => { const o = (window as any).__orbito; o.open(9); o.schedule(o.levels[9].solution); });
+  await assertLayout(page);
+  await page.getByTestId('btn-start').click();
+  await expect(page.getByTestId('win')).toBeVisible({ timeout: 10_000 });
+  await assertLayout(page);
+  // the celebration is drawn behind the dialog, never over it
+  const z = await page.evaluate(() => [getComputedStyle(document.querySelector('.celebration')!).zIndex, getComputedStyle(document.querySelector('.overlay > .dialog')!).zIndex].map(Number));
+  expect(z[0]).toBeLessThan(z[1]);
+});
+
 test('a progress write from another tab is not overwritten when this tab closes', async ({ page }) => {
   await freshStart(page);
   await page.evaluate(() => localStorage.setItem('orbito.save.v2', JSON.stringify({ version: 2, highestUnlocked: 3, best: { O01: { stars: 3, tick: 108 }, O02: { stars: 3, tick: 127 } }, tips: [], settings: { locale: 'ar', sound: true, haptics: true, motion: true } })));

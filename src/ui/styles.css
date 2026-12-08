@@ -245,7 +245,7 @@ html.still *, html.still *::before, html.still *::after { animation: none !impor
 @media (min-width: 720px) { .sectors { max-width: 640px; margin: 0 auto; width: 100%; } .tiles { gap: 10px; } .level-btn { min-height: 78px; } }
 
 /* win celebrations (src/ui/celebrate.ts) */
-.celebration { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+.celebration { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
 .overlay > .dialog { position: relative; z-index: 1; }
 .dialog.celebrate-sector, .dialog.celebrate-finale { border-color: rgba(255, 211, 110, 0.7); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5), 0 0 70px rgba(255, 211, 110, 0.3); }
 .dialog.celebrate-finale h2 { background: linear-gradient(90deg, #8E7BFF, #4FF0DA, #FFD36E, #FF8BD8); -webkit-background-clip: text; background-clip: text; color: transparent; }
@@ -281,4 +281,9 @@ html.still *, html.still *::before, html.still *::after { animation: none !impor
   .screen:not(.game) { zoom: 1.25; }
   .game .hud, .overlay > .dialog, .game .toast, .game .startbar { zoom: 1.25; }
   .hud .title b { line-height: 1.8; } /* room for Arabic ascenders at this scale */
+}
+/* Large tablets (iPad 12.9"/13", Android 12"+): one step larger. */
+@media (min-width: 960px) and (min-height: 1000px) {
+  .screen:not(.game) { zoom: 1.5; }
+  .game .hud, .overlay > .dialog, .game .toast, .game .startbar { zoom: 1.5; }
 }
