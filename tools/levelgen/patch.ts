@@ -41,6 +41,8 @@ function toEntry(b: Built, cur: CatalogEntry): CatalogEntry {
 
 /** --range n:min:max overrides the score band of a slot (used to keep group means rising after a batch). */
 const RANGE: Record<number, [number, number]> = {};
+/** --seed-offset k: try other generator seeds (parallel workers on the same slot) */
+let SEED_OFFSET = 0;
 
 function rebuild(n: number): CatalogEntry {
   const idx = n - 1, cur = CATALOG[idx], g = Math.floor(idx / GROUP);
@@ -74,7 +76,7 @@ function rebuild(n: number): CatalogEntry {
     : [...new Set([...(spec ? mechsOfSpec(spec) : []), ...PALETTE[sector]])];
   const require: Mech[] = finale ? ['switch', 'bubble', 'crystal', 'mine'] : KEY[sector] && mechs.includes(KEY[sector]!) ? [KEY[sector]!] : [];
   for (let attempt = 1; attempt <= 6; attempt++) {
-    const b = generate(idx, cur.id, cur.name, mechs, cur.boss, target + (cur.boss || o ? (attempt - 1) * 0.5 : 0), max, cur.data.ropes.length, require, attempt + 10);
+    const b = generate(idx, cur.id, cur.name, mechs, cur.boss, target + (cur.boss || o ? (attempt - 1) * 0.5 : 0), max, cur.data.ropes.length, require, attempt + 10 + SEED_OFFSET);
     if (b && ok(b)) { console.error(`#${n} generated (attempt ${attempt}) ${b.analysis.score}`); return toEntry(b, cur); }
     console.error(`#${n} attempt ${attempt}: ${b ? `score ${b.analysis.score} (need ${min.toFixed(2)}–${max.toFixed(2)})` : 'no design'}`);
   }
@@ -116,6 +118,8 @@ if (args[0] === '--slots') {
   STRICT.noShortcut = true;
   STRICT.floors = floors;
   const slots = args[1].split(',').map(Number);
+  const so = args.indexOf('--seed-offset');
+  if (so > 0) SEED_OFFSET = Number(args[so + 1]);
   for (let i = 0; i < args.length; i++) if (args[i] === '--range') { const [n, lo, hi] = args[i + 1].split(':').map(Number); RANGE[n] = [lo, hi]; }
   const out = args[args.indexOf('--out') + 1];
   const res: CatalogEntry[] = [];

@@ -12,7 +12,7 @@
  *  - similarity: pairs whose mechanics, action sequence and trajectory shape nearly match
  *  - fairness floors on the narrowest windows (ms), stricter for regular than challenge levels
  */
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { replay, Simulation, DT } from '../src/core/sim.ts';
 import type { LevelData, TimedAction } from '../src/core/types.ts';
 import { analyze, findShortcut } from '../src/levels/analysis.ts';
@@ -109,6 +109,48 @@ export function auditAll(): LevelAudit[] {
   return out;
 }
 
+/** P1/P2 defects of a row, recomputed the same way for old and new audits (older JSON has issues and notes mixed). */
+function defects(r: LevelAudit): { shortcut: boolean; floor: boolean; similar: boolean } {
+  return { shortcut: !!r.shortcut, floor: r.issues.some((x) => x.includes('window')), similar: r.similarTo.length > 0 };
+}
+
+/** The whole docs/LEVEL_AUDIT.md (Arabic narrative; numbers computed from the audits). */
+export function report(rows: LevelAudit[], before: LevelAudit[] | null): string {
+  const count = (rs: LevelAudit[], k: 'shortcut' | 'floor' | 'similar') => rs.filter((r) => defects(r)[k]).length;
+  const bad = (rs: LevelAudit[]) => rs.filter((r) => { const d = defects(r); return d.shortcut || d.floor || d.similar; }).length;
+  const groups = Array.from({ length: 20 }, (_, g) => rows.slice(g * 5, g * 5 + 5));
+  const mean = (g: LevelAudit[]) => g.reduce((a, r) => a + r.score, 0) / g.length;
+  const changed = before ? rows.filter((r, i) => before[i] && (before[i].score !== r.score || before[i].actions !== r.actions)).map((r) => r.n) : [];
+  const L: string[] = [];
+  L.push('# تدقيق المراحل المئة — ORBITO v0.3', '');
+  L.push('> مولَّد بـ `node tools/level-audit.ts --md docs/LEVEL_AUDIT.md --before <audit-v0.2.json>` من المحاكاة الحتمية نفسها التي تشغّل اللعبة. كل رقم هنا قابل لإعادة الإنتاج. هذا تقييم آلي موضوعي؛ لم يُجرَ اختبار بشري.', '');
+  L.push('## المنهج', '');
+  L.push('لكل مرحلة تُفحص الأمور التالية:', '');
+  L.push('- **الاختصار (P1):** هل يكفي فعل واحد، أو الحل المرجعي ناقص فعلًا (مع إزاحة الأفعال التالية ±60 نبضة)، للفوز بـ3★؟ إن كان كذلك فالمرحلة لا تحتاج تفكيرًا كاملًا.');
+  L.push(`- **حدود العدالة الزمنية (P1):** أضيق نافذة فوز ≥ ${FLOOR.regular.win} نبضة (${ms(FLOOR.regular.win)} ms) وأضيق نافذة 3★ ≥ ${FLOOR.regular.three} نبضة (${ms(FLOOR.regular.three)} ms) للمراحل العادية؛ ${FLOOR.boss.win}/${FLOOR.boss.three} نبضة (${ms(FLOOR.boss.win)}/${ms(FLOOR.boss.three)} ms) لمراحل التحدي. منذ الدفعة 1 تُطبَّق اللمسات على نبضتها الحقيقية بأي معدل إطارات (\`npm run latency\`).`);
+  L.push('- **التشابه (P2):** الآليات نفسها، وتسلسل الأفعال نفسه، ومسار الكرة متقارب (متوسط < 28 وحدة).');
+  L.push('- **عناصر زخرفية (ملاحظة):** عنصر لا يغيّر حذفُه نتيجةَ أي تشغيل ولا أي نافذة توقيت. يبقى إن كان جزءًا من هوية القطاع، ويُسجَّل للمراجعة التصميمية.');
+  L.push('- **بداية متحركة (ملاحظة):** أول فعل موقوت يغلق قبل 0.6 ث. عولجت بفترة قراءة 1.2 ث قبل بدء الساعة يتخطاها اللمس، دون تسهيل المرحلة.');
+  L.push('- **الصعوبة والتفكير:** مقياس `analysis.ts` (الدقة الزمنية + الأفعال + الآليات + فخ الترتيب + فشل الحركة البديهية + الطُعوم)، ودرجة تفكير منفصلة.', '');
+  L.push('## قبل / بعد', '');
+  L.push('| المقياس | v0.2 (قبل) | v0.3 (بعد) |', '|---|---|---|');
+  if (before) {
+    L.push(`| مراحل بها اختصار | ${count(before, 'shortcut')} | ${count(rows, 'shortcut')} |`);
+    L.push(`| مراحل تحت حدود العدالة الزمنية | ${count(before, 'floor')} | ${count(rows, 'floor')} |`);
+    L.push(`| مراحل شبيهة بمرحلة سابقة | ${count(before, 'similar')} | ${count(rows, 'similar')} |`);
+    L.push(`| مراحل بعيب P1/P2 | ${bad(before)} | ${bad(rows)} |`);
+    L.push(`| أصعب مرحلة | #${before.reduce((a, r) => (r.score > a.score ? r : a)).n} | #${rows.reduce((a, r) => (r.score > a.score ? r : a)).n} |`);
+    L.push(`| صعوبة المرحلة 100 | ${before[99].score.toFixed(2)} | ${rows[99].score.toFixed(2)} |`);
+  }
+  L.push('', `**المراحل المعاد تصميمها (${changed.length}):** ${changed.map((n) => `#${n}`).join('، ') || '—'}. كل مرحلة أُعيد بناؤها حافظت على اسمها ومعرّفها وقطاعها وآليته الأساسية، وزاد رقم مراجعتها \`rev\`. سجلات اللاعب القديمة تحتفظ بالنجوم، ولا يمنع زمنُها القديم رقمًا قياسيًا جديدًا. مراحل GDD الأصلية العشر (O01–O10) لم تُمس.`, '');
+  L.push('## منحنى الصعوبة (متوسط كل مجموعة من 5؛ الخامسة مرحلة تحدٍّ)', '');
+  L.push('| المجموعة | المراحل | المتوسط | التحدي | أصعب أخواته |', '|---|---|---|---|---|');
+  groups.forEach((g, i) => L.push(`| ${i + 1} | ${g[0].n}–${g[4].n} | ${mean(g).toFixed(2)} | ${g[4].score.toFixed(2)} | ${Math.max(...g.slice(0, 4).map((r) => r.score)).toFixed(2)} |`));
+  L.push('', 'القواعد التي يتحقق منها `patch.ts --apply` والاختبارات: كل متوسط أعلى من الذي قبله؛ كل تحدٍّ ≥ 1.25× أصعب أخواته وأعلى منه بنقطة على الأقل؛ المرحلة 100 أصعب مرحلة في اللعبة وتستعمل كل الآليات.', '');
+  L.push('## تقييم كل مرحلة', '', table(rows));
+  return L.join('\n') + '\n';
+}
+
 /** Per-level table for docs/LEVEL_AUDIT.md (generated; the narrative lives in that file). */
 export function table(rows: LevelAudit[]): string {
   const tier = (n: number) => (n <= 10 ? 'تعليمي' : n <= 30 ? 'سهل' : n <= 50 ? 'متوسط' : n <= 70 ? 'صعب' : n <= 90 ? 'صعب جداً' : 'نخبة');
@@ -129,6 +171,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (jsonAt > 0) writeFileSync(process.argv[jsonAt + 1], JSON.stringify(rows, null, 1));
   for (const r of rows) console.log(`${String(r.n).padStart(3)} ${r.id.padEnd(5)} ${r.boss ? 'B' : ' '} s=${r.score.toFixed(1).padStart(5)} th=${r.think.toFixed(1).padStart(5)} w=${r.win ?? '-'} 3=${r.three ?? '-'} ${r.issues.join(' ; ')}`);
   const mdAt = process.argv.indexOf('--md');
-  if (mdAt > 0) writeFileSync(process.argv[mdAt + 1], table(rows));
+  const bAt = process.argv.indexOf('--before');
+  const before = bAt > 0 ? (JSON.parse(readFileSync(process.argv[bAt + 1], 'utf8')) as LevelAudit[]) : null;
+  if (mdAt > 0) writeFileSync(process.argv[mdAt + 1], report(rows, before));
   console.log(`review: ${rows.filter((r) => r.verdict === 'review').length}/100  (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
 }
